@@ -126,9 +126,9 @@ test('draw: kurzer Titel bleibt ganz, ohne Länge keine Leiste', () => {
 test('draw: ohne Bild dunkler Grund und Platzhalter, Leerlauftexte', () => {
     const L = T.geom(SW);
     const idle = spy(L, Object.assign({}, model, { hasTrack: false, totalMs: null }), 0);
-    assert.deepStrictEqual(idle.calls.map((c) => c.str), ['Keine Wiedergabe']);
+    assert.deepStrictEqual(idle.calls.map((c) => c.str), ['Nothing playing']);
     const nod = spy(L, Object.assign({}, model, { hasTrack: false, iface: 'missing', totalMs: null }), 0);
-    assert.deepStrictEqual(nod.calls.map((c) => c.str), ['Keine Daten']);
+    assert.deepStrictEqual(nod.calls.map((c) => c.str), ['No data']);
     const cv = new Canvas(L.w, L.h); play(idle.rec.words(), cv);
     assert.deepStrictEqual(px(cv, 2, 2), [0x10, 0x12, 0x17, 255]);
     const c = px(cv, L.cover.x + 6, L.cover.y + Math.round(L.cover.size / 2));
@@ -143,7 +143,7 @@ test('draw: pausiert ist die Füllung gedimmt', () => {
 
 test('cells: Leerlauf, ohne Länge, Grenzen', () => {
     const idle = T.cells(Object.assign({}, model, { hasTrack: false, title: '', artist: '', album: '', totalMs: null, elapsedMs: null }), false);
-    assert.deepStrictEqual(idle.Title, ['Keine Wiedergabe', 'Text']);
+    assert.deepStrictEqual(idle.Title, ['Nothing playing', 'Text']);
     assert.deepStrictEqual(idle.TextRecordings, ['', 'Text']);
     assert.deepStrictEqual(idle.ProgressbarVisible, [false, 'Bool']);
     assert.deepStrictEqual(idle.Progress, [0, 'Float']);

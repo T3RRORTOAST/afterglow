@@ -5,6 +5,7 @@ const { test, assert, APP, ROOT } = require('./h');
 
 const IFACE = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
 const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
+const HMICTX = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
 
 test('app.json: Kennung, Bildschirme, Kachel', () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
@@ -19,7 +20,10 @@ test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfa
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
     const { TARGETS } = require(path.join(APP, 'probe.js'));
     const { AM, AM_INSTANCE, AM_METHODS } = require(path.join(APP, 'players.js'));
-    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU].concat(TARGETS.map((t) => t.iface), [AM]));
+    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU].concat(TARGETS.map((t) => t.iface), [AM, HMICTX]));
+    // the HMI's display language (lang.js): read only
+    assert.deepStrictEqual(Object.keys(spec.signals[HMICTX]).sort(), ['_instances', '_optional', 'currentDisplayLanguage']);
+    assert.strictEqual(spec.signals[HMICTX].currentDisplayLanguage, 'rs');
     // what main.js reads, exactly as before
     assert.deepStrictEqual(Object.keys(spec.signals[CCU]).sort(), ['_optional', 'statusRotaryEncoderState']);
     assert.strictEqual(spec.signals[CCU].statusRotaryEncoderState, 'rs');

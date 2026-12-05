@@ -179,13 +179,13 @@ test('draw: ohne Lied Hinweis statt Titel, ohne Leiste; Ziele bleiben', () => {
     const none = { source: 'none', iface: 'ok', hasTrack: false, title: '', artist: '', album: '', trackKey: '', elapsedMs: null, totalMs: null, paused: false, coverId: null };
     let rec = spyRec(1920, 720);
     P.draw(rec, A, none, { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, { press: () => {} });
-    assert.ok(texts(rec).indexOf('Keine Wiedergabe') >= 0);
+    assert.ok(texts(rec).indexOf('Nothing playing') >= 0);
     assert.ok(!rec.log.some((e) => e[0] === 'roundRect' && e[1][1] === A.bar.y), 'no bar');
     assert.ok(!texts(rec).some((s) => /\d:\d\d/.test(s)), 'no times');
     assert.deepStrictEqual(rec.targets.map((x) => x.key).sort(), ['diag', 'next', 'play', 'prev', 'settings']);
     rec = spyRec(1920, 720);
     P.draw(rec, A, Object.assign({}, none, { iface: 'missing' }), { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, { press: () => {} });
-    assert.ok(texts(rec).indexOf('Keine Daten') >= 0);
+    assert.ok(texts(rec).indexOf('No data') >= 0);
 });
 test('draw: Ziele im Ruhemodus, Kreis um Wiedergabe, ohne actions kein Absturz', () => {
     const A = P.layout(1920, 720, false);
@@ -258,7 +258,7 @@ test('Designs: Zeitleiste greifbar, Ring über den Winkel; Nacht in np_light, Ki
     const N = P.layout(1920, 720, false, { design: 'nacht' }), rec = spyRec(1920, 720);
     P.draw(rec, N, model, { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, null);
     assert.ok(rec.log.some((e) => e[0] === 'text' && e[1][5].font === 'np_light'));
-    assert.ok(texts(rec).indexOf('noch 2:36') >= 0 && texts(rec).indexOf('1:34') >= 0);
+    assert.ok(texts(rec).indexOf('2:36 left') >= 0 && texts(rec).indexOf('1:34') >= 0);
     assert.strictEqual(P.layout(1920, 720, true, { design: 'nacht' }).bg, 'solid', 'idle stays black');
     for (const d of ['kino', 'dock']) { const L = P.layout(1920, 720, false, { design: d }); assert.ok(L.bg === 'solid' && L.fade && L.fade.x1 > L.fade.x0, d); }
     assert.ok(P.layout(1920, 720, false, { design: 'vinyl' }).disc, 'vinyl: the record in the scene');

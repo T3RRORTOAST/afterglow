@@ -12,6 +12,7 @@
  * Only static drawing: nothing turns or moves but the time (the car's renderer draws a frame when something changes).
  */
 const { fmtTime, fit, clamp } = require('./fmt');
+const { t: tr } = require('./lang');
 
 const WHITE = [255, 255, 255, 255];
 const DIM_ARTIST = [255, 255, 255, 191];   // .75
@@ -85,7 +86,7 @@ function texts(rec, L, model) {
 
 function emptyText(rec, L, model) {
     const T = L.text;
-    const msg = model && model.iface === 'missing' ? 'Keine Daten' : 'Keine Wiedergabe';
+    const msg = tr(model && model.iface === 'missing' ? 'No data' : 'Nothing playing');
     line(rec, msg, T.x, T.titleY, T.titleSize, T.titleColor || WHITE, T.titleFont || 'np_bold', T.maxW, T.align === 'right' ? 'right' : null);
 }
 
@@ -272,7 +273,7 @@ const D = {};
 
 /** 1 · Klassik: cover left, title, artist, album, time line with knob and the buttons right (opts.side 'left' mirrors). */
 D.klassik = {
-    name: 'Klassik',
+    name: 'Classic',
     layout(w, h, k, opts) {
         const left = !!(opts && opts.side === 'left');
         const tx = left ? 180 * k : 840 * k, maxW = left ? w - 840 * k - tx : w - 180 * k - tx;
@@ -300,7 +301,7 @@ D.klassik = {
 
 /** 2 · Bühne: the cover in the middle, title right-aligned on its left, the buttons on its right, a thin line under it. */
 D.buehne = {
-    name: 'Bühne',
+    name: 'Stage',
     layout(w, h, k) {
         const size = 450 * k, cx = (w - size) / 2, cy = 78 * k;
         const r = 48 * k, x0 = cx + size + 150 * k;
@@ -321,7 +322,7 @@ D.buehne = {
 
 /** 3 · Kino: the cover large on the right, running out into the dark; big title; the time along the bottom edge. */
 D.kino = {
-    name: 'Kino',
+    name: 'Cinema',
     layout(w, h, k) {
         const size = 1080 * k, x = w - size;
         const r = 48 * k, sr = 42 * k, x0 = 144 * k + sr;
@@ -330,7 +331,7 @@ D.kino = {
             cover: { x, y: (h - size) / 2, size, r: 0 },
             shadow: null,
             fade: { x0: x, x1: x + 760 * k },
-            label: { x: 144 * k, y: 168 * k, size: 21 * k, text: 'LÄUFT GERADE' },
+            label: { x: 144 * k, y: 168 * k, size: 21 * k, text: 'NOW PLAYING' },
             text: { x: 144 * k, maxW: 960 * k, titleLines: 2, lineH: 92 * k, titleY: 268 * k, artistY: 268 * k + 66 * k,
                 titleSize: 84 * k, artistSize: 33 * k, albumInline: true },
             bar: { x: 0, y: h - 9 * k, w, h: 9 * k }, track: { kind: 'edge', fill: ACCENT_KINO, track: [255, 255, 255, 38] }, knobR: 12 * k,
@@ -340,7 +341,7 @@ D.kino = {
         };
     },
     draw(rec, L, model, hl) {
-        if (model && model.hasTrack) line(rec, L.label.text, L.label.x, L.label.y, L.label.size, ACCENT_KINO, 'np_med', 600 * L.k);
+        if (model && model.hasTrack) line(rec, tr(L.label.text), L.label.x, L.label.y, L.label.size, ACCENT_KINO, 'np_med', 600 * L.k);
         standard(rec, L, model, hl);
     },
 };
@@ -408,7 +409,7 @@ D.vinyl = {
 
 /** 6 · Welle: small cover and title on top, the buttons top right, a wide wave of bars as the time line. */
 D.welle = {
-    name: 'Welle',
+    name: 'Wave',
     layout(w, h, k) {
         const size = 285 * k, tx = 480 * k, r = 48 * k;
         const x0 = w - 144 * k - 248 * k;             // next's icon ends 144k from the right edge (row: next = x0 + 232k)
@@ -428,7 +429,7 @@ D.welle = {
 
 /** 7 · Nacht: black (OLED), no blurred cover, thin warm type, the time large, an amber hairline. */
 D.nacht = {
-    name: 'Nacht',
+    name: 'Night',
     layout(w, h, k) {
         const size = 225 * k, tx = 435 * k, r = 42 * k;
         return {
@@ -448,7 +449,7 @@ D.nacht = {
             texts(rec, L, model);
             const t = times(model), G = L.big;
             if (t.el !== null) rec.text(fmtTime(t.el), G.x, G.y, G.size, hl && hl.scrub ? AMBER : NIGHT_TEXT, { font: 'np_light', literal: true, align: 'right' });
-            if (t.el !== null && t.tot !== null) rec.text('noch ' + fmtTime(Math.max(0, t.tot - t.el)), G.x, G.y + 50 * L.k, G.sub, NIGHT_DIM, { font: 'np_light', literal: true, align: 'right' });
+            if (t.el !== null && t.tot !== null) rec.text(tr('{t} left', { t: fmtTime(Math.max(0, t.tot - t.el)) }), G.x, G.y + 50 * L.k, G.sub, NIGHT_DIM, { font: 'np_light', literal: true, align: 'right' });
             straightBar(rec, L, model, !!(hl && hl.scrub));
         } else emptyText(rec, L, model);
         buttons(rec, L, model, hl);
@@ -457,7 +458,7 @@ D.nacht = {
 
 /** 8 · Farbfläche mit Dock: the cover's colour as a plane, the cover at the right edge, buttons and time in a glass dock. */
 D.dock = {
-    name: 'Farbfläche mit Dock',
+    name: 'Colour field with dock',
     layout(w, h, k) {
         const size = h, x = w - size, r = 42 * k;
         const panel = { x: 144 * k, y: 450 * k, w: 930 * k, h: 132 * k };

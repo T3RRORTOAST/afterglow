@@ -1,14 +1,14 @@
 {
   "id": "gs_nowplaying",
   "title": "Now Playing",
-  "description": "Zeigt das laufende Lied (Bluetooth und alles, was die HMI als Medium führt): Startbildschirm-Kachel mit Cover und Zeitleiste, Vollbild mit unscharfem Cover-Hintergrund und Ruhemodus für Nachtfahrten. Wiedergabe/Pause, Lied vor/zurück und Spulen; Einstellungen im Player (Zahnrad).",
-  "version": "0.4.0",
+  "description": "Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a home-screen tile with cover and timeline, and a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
+  "version": "0.5.0",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
   "iconGlyph": "NP",
   "package": {
-    "comment": "Ins Paket nur, was die App lädt (kit/tools/build.py trim_kit): label, bold, num für die Kit-Oberfläche, np_* für die App (np_light: Design Nacht), cjk für Titel in chinesischer/japanischer Schrift.",
+    "comment": "Only what the app loads goes into the package (kit/tools/build.py trim_kit): label, bold, num for the kit's own UI, np_* for the app (np_light: design Night; np_label/np_bold also for the settings sheet, which needs umlauts), cjk for titles in Chinese/Japanese script.",
     "kit": "used",
     "fonts": [
       "label",
@@ -58,6 +58,11 @@
       "_methods": [
         "setSinkMuteState"
       ]
+    },
+    "de.bmw.infotainment.hmi.hmicontext.HMIContext": {
+      "_optional": "the HMI display language (English or German), read only; without it: the language setting, else English",
+      "_instances": "HMI_CID",
+      "currentDisplayLanguage": "rs"
     }
   },
   "startWidget": {
@@ -110,7 +115,7 @@
       "buttons": [
         [
           "BTN_DIAG",
-          "Diagnose"
+          "Diagnosis"
         ]
       ]
     }
@@ -124,15 +129,15 @@
       "options": [
         [
           "klassik",
-          "Klassik"
+          "Classic"
         ],
         [
           "buehne",
-          "Bühne"
+          "Stage"
         ],
         [
           "kino",
-          "Kino"
+          "Cinema"
         ],
         [
           "ring",
@@ -144,27 +149,96 @@
         ],
         [
           "welle",
-          "Welle"
+          "Wave"
         ],
         [
           "nacht",
-          "Nacht (schwarz)"
+          "Night (black)"
         ],
         [
           "dock",
-          "Farbfläche mit Dock"
+          "Colour field with dock"
         ]
       ]
     },
     {
+      "key": "glow",
+      "label": "Glow (moving cover colours)",
+      "type": "choice",
+      "default": "calm",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "calm",
+          "Calm"
+        ],
+        [
+          "lively",
+          "Lively"
+        ]
+      ]
+    },
+    {
+      "key": "glowFps",
+      "label": "Glow frame rate",
+      "type": "choice",
+      "default": "60",
+      "options": [
+        [
+          "60",
+          "60 fps (smooth)"
+        ],
+        [
+          "30",
+          "30 fps (saves power)"
+        ]
+      ],
+      "when": {
+        "glow": [
+          "calm",
+          "lively"
+        ]
+      }
+    },
+    {
+      "key": "glowNight",
+      "label": "Glow in Night",
+      "type": "choice",
+      "default": "halo",
+      "options": [
+        [
+          "halo",
+          "Faint halo round the cover"
+        ],
+        [
+          "full",
+          "Full glow"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ],
+      "when": {
+        "glow": [
+          "calm",
+          "lively"
+        ],
+        "design": "nacht"
+      }
+    },
+    {
       "key": "idle",
-      "label": "Ruhemodus (nur Cover, wenn unbenutzt)",
+      "label": "Idle mode (cover only when unused)",
       "type": "bool",
       "default": true
     },
     {
       "key": "idleAfter",
-      "label": "Ruhemodus nach",
+      "label": "Idle mode after",
       "type": "number",
       "steps": [
         5,
@@ -181,17 +255,17 @@
     },
     {
       "key": "side",
-      "label": "Bedienelemente (Klassik)",
+      "label": "Controls (Classic)",
       "type": "choice",
       "default": "right",
       "options": [
         [
           "right",
-          "Rechts vom Cover"
+          "Right of the cover"
         ],
         [
           "left",
-          "Links vom Cover"
+          "Left of the cover"
         ]
       ],
       "when": {
@@ -199,8 +273,28 @@
       }
     },
     {
+      "key": "language",
+      "label": "Language",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Automatic (as the car)"
+        ],
+        [
+          "de",
+          "Deutsch"
+        ],
+        [
+          "en",
+          "English"
+        ]
+      ]
+    },
+    {
       "key": "demo",
-      "label": "Demo-Daten",
+      "label": "Demo data",
       "type": "choice",
       "default": "auto",
       "options": [
@@ -210,13 +304,67 @@
         ],
         [
           "on",
-          "Immer"
+          "Always"
         ],
         [
           "off",
-          "Nie"
+          "Never"
+        ]
+      ]
+    },
+    {
+      "key": "hmiLang",
+      "label": "HMI language seen last",
+      "type": "choice",
+      "default": "",
+      "hidden": true,
+      "options": [
+        [
+          "",
+          ""
+        ],
+        [
+          "de",
+          "de"
+        ],
+        [
+          "en",
+          "en"
         ]
       ]
     }
-  ]
+  ],
+  "hmiTexts": {
+    "comment": "Texts the HMI itself shows (its settings screen without the renderer, the bar button): English in every language table, German in de_DE (kit/tools/build.py). The drawn page and tile follow the HMI language at runtime (lang.js).",
+    "de_DE": {
+      "Diagnosis": "Diagnose",
+      "Design": "Design",
+      "Classic": "Klassik",
+      "Stage": "Bühne",
+      "Cinema": "Kino",
+      "Wave": "Welle",
+      "Night (black)": "Nacht (schwarz)",
+      "Colour field with dock": "Farbfläche mit Dock",
+      "Glow (moving cover colours)": "Glow (bewegte Cover-Farben)",
+      "Off": "Aus",
+      "Calm": "Ruhig",
+      "Lively": "Lebendig",
+      "Glow frame rate": "Glow-Bildrate",
+      "60 fps (smooth)": "60 fps (flüssig)",
+      "30 fps (saves power)": "30 fps (sparsam)",
+      "Glow in Night": "Glow bei Nacht",
+      "Faint halo round the cover": "Leichter Schein ums Cover",
+      "Full glow": "Voller Glow",
+      "Idle mode (cover only when unused)": "Ruhemodus (nur Cover, wenn unbenutzt)",
+      "Idle mode after": "Ruhemodus nach",
+      "Controls (Classic)": "Bedienelemente (Klassik)",
+      "Right of the cover": "Rechts vom Cover",
+      "Left of the cover": "Links vom Cover",
+      "Language": "Sprache",
+      "Automatic (as the car)": "Automatisch (wie das Auto)",
+      "Demo data": "Demo-Daten",
+      "Always": "Immer",
+      "Never": "Nie"
+    }
+  }
 }

@@ -63,7 +63,7 @@ class Canvas {
     }
 
     /** Draw an opaque RGBA image (sw x sh bytes) scaled into x, y, w, h, nearest pixel. */
-    drawImage(src, sw, sh, x, y, w, h) {
+    drawImage(src, sw, sh, x, y, w, h, premul) {
         const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y));
         const x1 = Math.min(this.w, Math.round(x + w)), y1 = Math.min(this.h, Math.round(y + h));
         if (x1 <= x0 || y1 <= y0) return this;
@@ -73,7 +73,43 @@ class Canvas {
             let di = (py * this.w + x0) * 4;
             for (let px = x0; px < x1; px++, di += 4) {
                 const si = (sy + Math.min(sw - 1, ((px - x + 0.5) * fx) | 0)) * 4;
+                if (premul) {
+                    // premultiplied RGBA over what is there (as the renderer's format-1 pixmaps)
+                    const a = src[si + 3];
+                    if (!a) continue;
+                    const f = (255 - a) / 255;
+                    d[di] = Math.min(255, src[si] + d[di] * f); d[di + 1] = Math.min(255, src[si + 1] + d[di + 1] * f); d[di + 2] = Math.min(255, src[si + 2] + d[di + 2] * f);
+                    d[di + 3] = 255;
+                    continue;
+                }
                 d[di] = src[si]; d[di + 1] = src[si + 1]; d[di + 2] = src[si + 2]; d[di + 3] = 255;
+            }
+        }
+        return this;
+    }
+
+    /**
+     * Triangle with a colour per corner (rgba arrays), blended across it as the renderer does (TRIS): straight
+     * colour and alpha interpolated, then over what is there. No anti-aliased edge (the renderer has none either).
+     */
+    shadedTriangle(pts, cols) {
+        const [ax, ay] = pts[0], [bx, by] = pts[1], [cx, cy] = pts[2];
+        const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+        if (!den) return this;
+        const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), x1 = Math.min(this.w, Math.ceil(Math.max(ax, bx, cx)));
+        const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), y1 = Math.min(this.h, Math.ceil(Math.max(ay, by, cy)));
+        const A = rgba(cols[0]), B = rgba(cols[1]), C = rgba(cols[2]), d = this.d;
+        for (let py = y0; py < y1; py++) {
+            const qy = py + 0.5;
+            for (let px = x0; px < x1; px++) {
+                const qx = px + 0.5;
+                const u = ((by - cy) * (qx - cx) + (cx - bx) * (qy - cy)) / den, v = ((cy - ay) * (qx - cx) + (ax - cx) * (qy - cy)) / den, t = 1 - u - v;
+                if (u < 0 || v < 0 || t < 0) continue;
+                const a = (A[3] * u + B[3] * v + C[3] * t) / 255;
+                if (a <= 0) continue;
+                const o = (py * this.w + px) * 4, f = 1 - a;
+                for (let ch = 0; ch < 3; ch++) d[o + ch] = Math.max(0, Math.min(255, (A[ch] * u + B[ch] * v + C[ch] * t) * a + d[o + ch] * f));
+                d[o + 3] = 255;
             }
         }
         return this;
@@ -580,7 +616,8 @@ class ScaledCanvas {
     polyline(pts, width, c) { this.canvas.polyline(this._pts(pts), width * this.k, c); return this; }
     stroke(pts, width, c) { this.canvas.stroke(this._pts(pts), width * this.k, c); return this; }
     fillUnder(pts, baseY, c) { this.canvas.fillUnder(this._pts(pts), baseY * this.k, c); return this; }
-    drawImage(src, sw, sh, x, y, w, h) { const k = this.k; this.canvas.drawImage(src, sw, sh, x * k, y * k, w * k, h * k); return this; }
+    drawImage(src, sw, sh, x, y, w, h, premul) { const k = this.k; this.canvas.drawImage(src, sw, sh, x * k, y * k, w * k, h * k, premul); return this; }
+    shadedTriangle(pts, cols) { this.canvas.shadedTriangle(this._pts(pts), cols); return this; }
     blit(src, x, y) { return this.drawImage(src.d, src.w, src.h, x, y, src.w, src.h); }
     text(str, x, y, size, c, opts) {
         const k = this.k, o = opts && opts.spacing ? Object.assign({}, opts, { spacing: opts.spacing * k }) : opts;

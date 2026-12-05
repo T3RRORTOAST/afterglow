@@ -127,6 +127,52 @@ class Covers {
         return bg;
     }
 
+    /**
+     * The scene's front for the moving glow (glow.js): what must stay on top of it - the cover, the record, the
+     * cover running out (fade), with the shadow round them as a see-through darkening - as premultiplied RGBA
+     * { x, y, w, h, data } over the part of the page they take (null: nothing, e.g. no cover). Drawn over the
+     * scene and the glow, the page looks as the scene where the front is opaque, and the glow shows where it is
+     * clear (less in the shadow). Cached as the scenes are (key + '|front').
+     */
+    front(entry, L) {
+        if (!entry || !L.cover || !(L.cover.size > 0)) return null;
+        const key = entry.id + '|' + L.key + '|front';
+        const hit = this.scenes.get(key);
+        if (hit) { this.scenes.delete(key); this.scenes.set(key, hit); return hit; }
+        const full = this.scene(entry, L), w = L.w, h = L.h;
+        const bg = this._coverScene(entry, Object.assign({}, L, { cover: null, disc: null, shadow: null }));
+        const c = L.cover, dk = L.disc, sh = L.shadow, F = L.fade;
+        // where to look: the cover (and the shadow's reach round it), the record, the fade
+        const m = sh ? (sh.blur || 0) * 1.5 + Math.abs(sh.dy || 0) + 2 : 2;
+        let x0 = c.x - m, y0 = c.y - m, x1 = c.x + c.size + m, y1 = c.y + c.size + m;
+        if (dk) { x0 = Math.min(x0, dk.cx - dk.r - 2); y0 = Math.min(y0, dk.cy - dk.r - 2); x1 = Math.max(x1, dk.cx + dk.r + 2); y1 = Math.max(y1, dk.cy + dk.r + 2); }
+        if (F) x0 = Math.min(x0, F.x0);
+        x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1));
+        const fw = x1 - x0, fh = y1 - y0;
+        if (fw <= 0 || fh <= 0) return null;
+        const out = new Uint8Array(fw * fh * 4), fd = full.data, bd = bg.data;
+        for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+                const o = (y * w + x) * 4;
+                let cov = 0;
+                if (F) {
+                    if (x >= c.x && y >= c.y && y < c.y + c.size) { let t = (x + 0.5 - F.x0) / (F.x1 - F.x0); t = t < 0 ? 0 : t > 1 ? 1 : t; cov = t * t * (3 - 2 * t); }
+                } else cov = I.rrCoverage(x + 0.5, y + 0.5, c.x, c.y, c.size, c.size, c.r || 0);
+                if (dk) { const d = Math.sqrt((x + 0.5 - dk.cx) * (x + 0.5 - dk.cx) + (y + 0.5 - dk.cy) * (y + 0.5 - dk.cy)); cov = Math.max(cov, Math.min(1, Math.max(0, dk.r - d + 0.5))); }
+                // outside the cover: the shadow's share (how much darker the scene is than the background there)
+                const lf = F ? 1 : Math.min(1, (fd[o] + fd[o + 1] + fd[o + 2] + 3) / (bd[o] + bd[o + 1] + bd[o + 2] + 3));
+                const a = 1 - (1 - cov) * lf;
+                if (a < 1 / 255) continue;
+                const q = ((y - y0) * fw + (x - x0)) * 4;
+                out[q] = Math.round(fd[o] * a); out[q + 1] = Math.round(fd[o + 1] * a); out[q + 2] = Math.round(fd[o + 2] * a); out[q + 3] = Math.round(a * 255);
+            }
+        }
+        const fr = { x: x0, y: y0, w: fw, h: fh, data: out };
+        this.scenes.set(key, fr);
+        while (this.scenes.size > this.maxScenes) this.scenes.delete(this.scenes.keys().next().value);
+        return fr;
+    }
+
     _neutralScene(L) {
         const bg = L.bg === 'solid' && L.bgColor ? I.create(L.w, L.h, L.bgColor) : I.vgradient(L.w, L.h, NEUTRAL_TOP, NEUTRAL_BOTTOM);
         I.vignette(bg, num(L.vignette, 0));

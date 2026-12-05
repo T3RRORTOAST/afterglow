@@ -72,7 +72,7 @@ test('build: Einheit ohne MediaPlayer und CarPlayManager - beide fallen weg, der
     assert.strictEqual(r.proxies[CPM], null);
     assert.strictEqual(r.proxies[AM], null);
     assert.deepStrictEqual(r.proxies[HMS], { instances: 'HMI_CID', attributes: { playerMetadata: 'rs', trackProgress: 'rs', coverArt: 'rs' } });
-    assert.deepStrictEqual(Object.keys(r.missing).sort(), [AM, CPM, MP].sort());
+    assert.deepStrictEqual(Object.keys(r.missing).sort(), [AM, CPM, MP, 'de.bmw.infotainment.hmi.hmicontext.HMIContext'].sort());
     readOnly(r.proxies);
 });
 

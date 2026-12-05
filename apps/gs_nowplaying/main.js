@@ -36,10 +36,13 @@ const report = require('./report');
 const { hmiJob } = require('./hmijob');
 const { Probe } = require('./probe');
 const { listSheet } = require('./kit/sheet');
+const glow = require('./glow');
+const lang = require('./lang');
 const { headFormat } = report;
 
 const W = 1600, H = 520;                         // the app's logical page (software path, DIAG)
-const ID = { TILE: 7101, AWAKE: 7102, IDLE: 7103, PREV_AWAKE: 7104, PREV_IDLE: 7105 };
+const ID = { TILE: 7101, AWAKE: 7102, IDLE: 7103, PREV_AWAKE: 7104, PREV_IDLE: 7105,
+    FRONT_AWAKE: 7106, FRONT_IDLE: 7107, PREV_FRONT_AWAKE: 7108, PREV_FRONT_IDLE: 7109 };
 const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
 const STEP_MS = 500;                             // time step of frames that don't animate (same frame = not sent)
 const FLASH_MS = 150;                            // a pressed button lights up this long
@@ -50,6 +53,7 @@ const PROBE_IDLE_MS = 30000;                     // the media probe stops this l
 const HMS = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
 const REPORT_FIRST_MS = 90000;                   // the report file: first written this long after the start,
 const REPORT_MS = 10 * 60000;                    // then this often (and every 10 s while the diagnosis shows)
+const HMICTX = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';   // currentDisplayLanguage: the page's language
 
 /* ---------- controller events (FrontCCU.statusRotaryEncoderState, enums as numbers or names) ---------- */
 const PUSH = { KEINE_BETAETIGUNG: 0, DREHGEBER_KURZ_GEDRUECKT: 1, DREHGEBER_LANG_GEDRUECKT: 2, UNWIRKSAM: 3, SIGNAL_UNGUELTIG: 15 };
@@ -98,24 +102,29 @@ function stepped(m) {
 /**
  * Scene slots: an image id holds the scene of one cover entry in one layout. set() uploads only when
  * that pair changes; copy() hands a slot's picture to another id (the previous cover, for the cross-fade).
+ * A front (cover.js front: premultiplied, see-through, { x, y, w, h, data }) goes up with premul; img null
+ * empties the slot. get(id): the picture held (a front's place on the page).
  */
 function Slots() {
     const held = {};
+    const up = (id, img) => setImage(id, img.w, img.h, img.data, img.x !== undefined ? { premul: true } : undefined);
     return {
         key: (id) => (held[id] ? held[id].key : null),
         set(id, key, img) {
             if (held[id] && held[id].key === key) return false;
+            if (!img) { delete held[id]; return true; }
             held[id] = { key, img };
-            setImage(id, img.w, img.h, img.data);
+            up(id, img);
             return true;
         },
         copy(from, to) {
             const h = held[from];
             if (!h) { delete held[to]; return; }
             held[to] = h;
-            setImage(to, h.img.w, h.img.h, h.img.data);
+            up(to, h.img);
         },
         has: (id) => !!held[id],
+        get: (id) => (held[id] ? held[id].img : null),
     };
 }
 
@@ -136,7 +145,19 @@ mgu.run({
                 return orig(v);
             };
         });
-        const covers = new Covers({ maxScenes: 4 });   // scenes are up to 1920x720 (5.5 MB each); the slots hold the shown ones
+        const covers = new Covers({ maxScenes: 6 });   // scenes are up to 1920x720 (5.5 MB each), fronts smaller; the slots hold the shown ones
+
+        /* ---------- language: the HMI's (HMIContext.currentDisplayLanguage), the setting, else English ---------- */
+        let hmiLang = null, hmiRaw = null;               // what the HMI said (null: nothing yet)
+        function applyLang() {
+            const want = settings.get('language');
+            const l = want === 'de' || want === 'en' ? want : hmiLang || settings.get('hmiLang') || 'en';
+            const changed = lang.set(l);
+            lang.localize(settings.schema);
+            if (changed) log.info('language: ' + l + (want === 'de' || want === 'en' ? ' (setting)' : hmiLang ? ' (HMI)' : ' (last seen / default)'));
+            return changed;
+        }
+        applyLang();
         setInterval(() => media.tick(), STEP_MS);
 
         const loops = [];
@@ -159,6 +180,18 @@ mgu.run({
         /* ---------- source (after the listeners: the demo sends its first cover at once) ---------- */
         const demoSetting = settings.get('demo') || 'auto';
         const native = !!(ctx.signals && ctx.signals.hasNative && ctx.signals.hasNative());
+        if (native && ctx.signals && ctx.signals.watch) {
+            ctx.signals.watch(HMICTX, 'HMI_CID', {
+                currentDisplayLanguage: (v) => {
+                    const l = lang.fromHmi(v), raw = JSON.stringify(v);
+                    if (raw !== hmiRaw) { hmiRaw = raw; log.info('HMI language: ' + raw + ' -> ' + (l || '? (kept)')); }
+                    if (!l) return;
+                    hmiLang = l;
+                    if (settings.get('hmiLang') !== l) settings.set('hmiLang', l);    // (the next start begins in it)
+                    if (applyLang()) kick();
+                },
+            }, log).then((r) => { if (r.error) log.info('HMI language not available: ' + r.error); });
+        }
         let demo = null;                                 // the demo's controls (null: the car's source)
         let players = null;                              // the car's MediaPlayer sources: shown first, they take the buttons
         if (demoSetting === 'on' || (demoSetting === 'auto' && !native)) {
@@ -238,7 +271,7 @@ mgu.run({
         const layoutOpts = () => ({ design: settings.get('design') || 'klassik', side: settings.get('side') === 'left' ? 'left' : 'right' });
         const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
         let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
-        settings.onChange((key, v) => { log.info('setting: ' + key + ' = ' + v); kick(); });
+        settings.onChange((key, v) => { log.info('setting: ' + key + ' = ' + v); if (key === 'language') applyLang(); kick(); });
         let full = false, grabbing = false, ccuT = 0;
         // each source keeps its own last state: both report the same knob, a change seen by one is not one for the other
         const ccuLast = {}, sigLast = {};
@@ -282,7 +315,8 @@ mgu.run({
          * Fertig); without the renderer the HMI's own settings screen.
          */
         function openSettings() {
-            const sh = listSheet(settings, 'Einstellungen', { version: spec.version, words: { Done: 'Fertig', Back: 'Zurück' } });
+            const sh = listSheet(settings, lang.t('Settings'), { version: spec.version, words: { Done: lang.t('Done'), Back: lang.t('Back') },
+                fonts: { text: 'np_label', bold: 'np_bold' } });     // (the kit's own fonts have no umlauts)
             sh.onClose = () => { settingsOpen = false; player.input(Date.now()); log.info('settings: closed'); kick(); };
             ringOn = false;
             if (ctx.sheet && ctx.sheet(sh)) { settingsOpen = true; log.info('settings: open'); return; }
@@ -385,6 +419,24 @@ mgu.run({
         if (ui.onFocus) ui.onFocus(() => sync());
 
         let sr = null, shownKey = null, sceneBusy = false;
+        /*
+         * The moving glow (setting "glow": off / calm / lively; glow.js): only on the renderer's full screen in its own
+         * dialect with see-through pixmaps (the cover goes over the glow again as a front, cover.js). Its frame rate:
+         * "glowFps" 60 (the renderer's own, no cap) or 30 (the renderer's ticks capped).
+         */
+        const glowSetting = () => { const g = settings.get('glow'); return g === 'calm' || g === 'lively' ? g : null; };
+        const glowCan = () => { const g = ctx.display && ctx.display.gpu; return !!(g && g.native && g.pixmaps); };
+        const glowT0 = Date.now();
+        let pal = null, prevPal = null, palId = null;     // the shown cover's colours, the previous one's (cross-fade)
+        let fpsSent = null;
+        function glowFps(on) {
+            const g = ctx.display && ctx.display.gpu;
+            const n = on && String(settings.get('glowFps')) === '30' ? 30 : 0;
+            if (!g || !g.fps || n === fpsSent) return;
+            fpsSent = n;
+            g.fps(n);
+            log.info('renderer frame cap: ' + (n ? n + ' fps' : 'none (display rate)'));
+        }
         // a tap on a button (the kit runs the screen: it hands taps on the page's targets here); the first one while idle only wakes
         const actions = {
             press: (key) => {
@@ -441,19 +493,31 @@ mgu.run({
             return true;
         });
         /** scenes for the cover to show in layouts LA/LI; the cross-fade starts once they are there */
-        function playerScenes(m, LA, LI, now) {
+        function playerScenes(m, LA, LI, now, withGlow) {
             const e = shownEntry(m);
-            const key = (e ? e.id : 'none') + '|' + LA.key;
+            const key = (e ? e.id : 'none') + '|' + LA.key + (withGlow ? '|glow' : '');
             if (key === shownKey || sceneBusy) return;
             sceneBusy = true;
             setImmediate(() => {
                 try {
+                    const t0 = Date.now();
                     const awake = covers.scene(e, LA), idle = covers.scene(e, LI);
+                    // the fronts for the glow (cover.js front), only while it is on
+                    const fa = withGlow ? covers.front(e, LA) : null, fi = withGlow ? covers.front(e, LI) : null;
                     const sameCover = shownKey && shownKey.split('|')[0] === key.split('|')[0];
-                    if (shownKey && !sameCover) { slots.copy(ID.AWAKE, ID.PREV_AWAKE); slots.copy(ID.IDLE, ID.PREV_IDLE); }
+                    if (shownKey && !sameCover) {
+                        slots.copy(ID.AWAKE, ID.PREV_AWAKE); slots.copy(ID.IDLE, ID.PREV_IDLE);
+                        slots.copy(ID.FRONT_AWAKE, ID.PREV_FRONT_AWAKE); slots.copy(ID.FRONT_IDLE, ID.PREV_FRONT_IDLE);
+                        prevPal = pal;
+                    }
                     slots.set(ID.AWAKE, key, awake);
                     slots.set(ID.IDLE, key + '|idle', idle);
+                    slots.set(ID.FRONT_AWAKE, key + '|front', fa);
+                    slots.set(ID.FRONT_IDLE, key + '|front-idle', fi);
+                    if (e && palId !== e.id) { if (!e.pal) e.pal = glow.palette(e.sharp); pal = e.pal; palId = e.id; }
+                    if (!e) { pal = null; palId = null; }
                     if (!sameCover) player.cover(e ? e.id : 'none', Date.now());
+                    if (withGlow && fa) log.info('glow fronts: ' + fa.w + 'x' + fa.h + ' + ' + (fi ? fi.w + 'x' + fi.h : '-') + ' in ' + (Date.now() - t0) + ' ms');
                     shownKey = key;
                 } catch (err) { log.error('player scene', err); }
                 sceneBusy = false;
@@ -475,7 +539,9 @@ mgu.run({
             if (demo && demo.paused() && m.hasTrack && !m.paused) m = Object.assign({}, m, { paused: true });   // at once, not after media's 2 s
             lastPl = isFull ? pl : null; lastModel = m;
             if (scrub && m.hasTrack) m = Object.assign({}, m, { elapsedMs: scrub.ms });
-            playerScenes(m, LA, LI, now);
+            const glowOn = !!(full && glowSetting() && glowCan());
+            glowFps(glowOn);
+            playerScenes(m, LA, LI, now, glowOn);
             const st = player.step(now);
             const lit = !!(flash && now - flash.at < FLASH_MS);
             const hl = { focus: ringOn && grabbing ? BUTTONS[focusI] : null, pressed: lit ? flash.key : null, scrub: !!scrub };
@@ -483,6 +549,15 @@ mgu.run({
                 cur: { awake: slots.has(ID.AWAKE) ? ID.AWAKE : 0, idle: slots.has(ID.IDLE) ? ID.IDLE : 0 },
                 prev: st.xfade ? { awake: slots.has(ID.PREV_AWAKE) ? ID.PREV_AWAKE : 0, idle: slots.has(ID.PREV_IDLE) ? ID.PREV_IDLE : 0 } : null,
             };
+            if (glowOn && pal && shownKey && shownKey.slice(-5) === '|glow') {
+                const fr = (id) => { const f = slots.get(id); return f ? { id, x: f.x, y: f.y, w: f.w, h: f.h } : null; };
+                ids.fronts = {
+                    cur: { awake: fr(ID.FRONT_AWAKE), idle: fr(ID.FRONT_IDLE) },
+                    prev: st.xfade ? { awake: fr(ID.PREV_FRONT_AWAKE), idle: fr(ID.PREV_FRONT_IDLE) } : null,
+                };
+                ids.glow = { pal: st.xfade && prevPal ? glow.mix(prevPal, pal, st.xfade.t) : pal, t: (now - glowT0) / 1000,
+                    mode: glowSetting(), night: settings.get('glowNight'), LI };
+            }
             const model = st.animating || lit || scrub ? m : stepped(m);
             if (full) {
                 if (!sr || sr.w !== w || sr.h !== h) sr = new Recorder(w, h);
@@ -533,7 +608,11 @@ mgu.run({
         };
         const info = { version: spec.version || '?', startedAt, renderer,
             mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
-                + ', Design ' + P.NAMES[Math.max(0, P.DESIGNS.indexOf(layoutOpts().design))] + (layoutOpts().side === 'left' ? ', Knöpfe links' : '') : 'Software (PNG), ohne Ruhemodus') };
+                + ', Design ' + P.NAMES[Math.max(0, P.DESIGNS.indexOf(layoutOpts().design))] + (layoutOpts().side === 'left' ? ', Knöpfe links' : '')
+                + ', Glow ' + (glowSetting() ? glowSetting() + ' ' + (String(settings.get('glowFps')) === '30' ? '30' : '60') + ' fps' + (glowCan() ? '' : ' (Renderer ohne Pixmap-Alpha: aus)') : 'aus')
+                + (ctx.display && ctx.display.gpuStats ? ', Renderer ' + ctx.display.gpuStats.fps + ' fps, ' + (ctx.display.gpuStats.avgUs / 1000).toFixed(1) + ' ms' : '')
+                + ', Sprache ' + lang.get() + (hmiRaw ? ' (HMI ' + hmiRaw + ')' : '')
+                : 'Software (PNG), ohne Ruhemodus') };
         const diagSrc = { media, covers, info, players, probe: null, hmi: null, dir: ctx.dataDir || null, lastWrite: null };
         // the home-tile layouts the car's HMI has (read-only, once per HmiMain3D, 60 s after the start)
         diagSrc.hmi = hmiJob({ dir: diagSrc.dir, log }).start();

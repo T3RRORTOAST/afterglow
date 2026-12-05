@@ -47,6 +47,26 @@ function fit(r, s, size, w, font) {
 }
 
 /**
+ * r with other fonts for its text (opts.fonts of listSheet: { text, bold }): the kit's own 'label' and 'bold' have
+ * no umlauts. (now-playing patch, kit/PATCHES-np.md)
+ */
+function withFonts(r, fonts) {
+    const map = (o) => {
+        const f = o && o.font;
+        const to = f === 'bold' ? fonts.bold : !f || f === 'label' ? fonts.text : null;
+        return to ? Object.assign({}, o, { font: to }) : o;
+    };
+    return new Proxy(r, {
+        get(o, k) {
+            if (k === 'text') return (str, x, y, size, c, op) => o.text(str, x, y, size, c, map(op));
+            if (k === 'textWidth') return (str, size, op) => o.textWidth(str, size, map(op));
+            const v = o[k];
+            return typeof v === 'function' ? v.bind(o) : v;
+        },
+    });
+}
+
+/**
  * A scrolling list of rows: rows = [{ label, value, kind: 'toggle'|'more'|'radio', on }].
  * Draws them from y0, keeps row `focus` in view (smooth), returns the rows' rects.
  */
@@ -126,6 +146,7 @@ function listSheet(settings, title, opts) {
     };
     const sh = {
         title: title || 'Settings',
+        fonts: (opts && opts.fonts) || null,
         focus: 0, open: null, sub: 0,        // open: the setting whose values are listed
         group: null, gfocus: 0,              // group: the group whose settings are listed (focus kept in gfocus)
         controller: false,                  // the controller was used: show where it is
@@ -139,6 +160,7 @@ function listSheet(settings, title, opts) {
                     : { label: s.label, value: settings.display(s.key), kind: values(s) ? 'more' : null }));
         },
         draw(r, t) {
+            if (this.fonts) r = withFonts(r, this.fonts);
             r.clear(t.bg);
             const rows = this.rows();
             // a switch that hid settings below the focus ("when"): the focus stays on the list

@@ -1,207 +1,265 @@
 # Now Playing (`gs_nowplaying`)
 
-Eine iDrive-7-App (MGU, Zentraldisplay 1920×720), die das gerade laufende Lied modern darstellt:
+<img src="apps/gs_nowplaying/icon.png" width="70" align="right" alt="App icon">
 
-![Vollbild: Cover links, Titel, Zeitleiste und Knöpfe rechts](docs/screenshots/player.jpg)
+An iDrive 7 app (MGU, central display 1920×720) that shows the song that is playing, in a modern way:
 
-| Startbildschirm-Kachel (groß) | Ruhemodus | Bedienelemente links |
+![Full screen: cover on the left, title, timeline and buttons on the right](docs/screenshots/player.jpg)
+
+| Home-screen tile (large) | Idle mode | Controls on the left |
 |---|---|---|
-| ![Kachel](docs/screenshots/kachel.jpg) | ![Ruhemodus: nur das Cover](docs/screenshots/player-ruhemodus.jpg) | ![Gespiegelt](docs/screenshots/player-links.jpg) |
+| ![Tile](docs/screenshots/tile.jpg) | ![Idle mode: only the cover](docs/screenshots/player-idle.jpg) | ![Mirrored](docs/screenshots/player-left.jpg) |
 
-<sub>Mit dem Zeichencode der App gerendert (`P.draw`, `tile.draw`), Cover und Lied sind erfunden. Im Auto beschneidet die
-HMI die Kachel und legt ihren Schatten darüber.</sub>
+<sub>Rendered with the app's own drawing code (`P.draw`, `tile.draw`); the cover and the song are made up. In the car the
+HMI crops the tile and lays its own shadow over it.</sub>
 
-- **Startbildschirm-Kachel „Glas“:** das unscharfe Cover als Fläche, darauf das scharfe Cover, Titel, Interpret und
-  eine dünne Zeitleiste mit Zeiten. Keine Knöpfe. Ein Tipp öffnet das Vollbild.
-- **Vollbild für Nachtfahrten:** links das Cover, rechts Titel, Interpret, Album, Zeitleiste und Knöpfe, über einem
-  unscharfen Cover-Hintergrund. Nach 8 s ohne Eingabe (einstellbar, abschaltbar) folgt der **Ruhemodus**: Alles außer dem Cover blendet aus, der
-  Hintergrund wird dunkler, und die Zeitleiste ist nur noch ein Haarstrich. Jede Eingabe (Tipp, Dreh, Druck) weckt den
-  Bildschirm; die erste Eingabe im Ruhemodus weckt nur.
-- **Bedienung im Vollbild** (GPU-Renderer): Tipp auf ⏮ ⏯ ⏭, oder Controller drehen (ein Ring wandert über die drei
-  Knöpfe) und drücken. Lang drücken (1 s) öffnet die Diagnose, nach links schieben geht zurück. Jeder Druck leuchtet kurz
-  auf. **Spulen:** Finger auf die Zeitleiste und ziehen; der Knopf folgt, die Zeit zeigt das Ziel, beim Loslassen springt
-  das Lied dorthin.
+- **Home-screen tile "Glass":** the blurred cover as the background, the sharp cover on it, title, artist and a thin
+  timeline with times. No buttons. A tap opens the full screen.
+- **Full screen for night drives:** the cover on the left; title, artist, album, timeline and buttons on the right, over
+  a blurred cover background. After 8 s without input (adjustable, can be switched off) the **idle mode** follows:
+  everything but the cover fades out, the background gets darker and the timeline becomes a hairline. Any input (tap,
+  turn, press) wakes the screen; the first input in idle mode only wakes it.
+- **Glow (optional):** soft clouds in the cover's colours drift slowly behind the cover. *Calm* (the default) or
+  *Lively* (stronger, more saturated and faster), or off. Full screen only, never on the tile.
+- **Controls in the full screen** (GPU renderer): tap ⏮ ⏯ ⏭, or turn the controller (a ring moves over the three
+  buttons) and press. A long press (1 s) opens the diagnosis; pushing left goes back. Every press lights up briefly.
+  **Seeking:** put a finger on the timeline and drag. The knob follows, the time shows the target, and on release the
+  song jumps there.
+- **English and German**, following the car's display language (see [Language](#language)).
 
 ## Designs
 
-Das Vollbild gibt es in acht Designs (Einstellung **Design**). Der Ruhemodus ist bei allen gleich: nur das Cover in der
-Mitte, bei „Nacht“ auf Schwarz.
+The full screen comes in eight designs (setting **Design**). Idle mode is the same in all of them: only the cover in
+the middle (on black in "Night").
 
-![Die acht Designs](docs/screenshots/designs.jpg)
+![The eight designs](docs/screenshots/designs.jpg)
 
-| # | Design | Aufbau | Zeitleiste |
+| # | Design | Layout | Timeline |
 |---|---|---|---|
-| 1 | Klassik | Cover links, Titel, Interpret, Album und Knöpfe rechts (gespiegelt wählbar) | Linie mit Knopf |
-| 2 | Bühne | Cover in der Mitte, Titel rechtsbündig links davon, Knöpfe rechts | dünn unter dem Cover, Restzeit |
-| 3 | Kino | Cover groß am rechten Rand, läuft ins Dunkle aus; großer Titel | volle Breite an der Unterkante |
-| 4 | Ring | rundes Cover, Knöpfe auf einer Glasleiste | Ring um das Cover (Finger auf den Ring spult) |
-| 5 | Vinyl | Schallplatte schaut aus der Hülle | Punktreihe |
-| 6 | Welle | kleines Cover und Titel oben, Knöpfe oben rechts | Balken wie eine Tonspur (Deko: die App hört die Musik nicht) |
-| 7 | Nacht | Schwarz (OLED), dünne warme Schrift, große Uhrzeit, Bernstein | Haarlinie |
-| 8 | Farbfläche mit Dock | Fläche in der Farbe des Covers, Cover am rechten Rand, Knöpfe und Zeit in einem Glas-Dock | dicker Balken im Dock |
+| 1 | Classic | Cover on the left; title, artist, album and buttons on the right (can be mirrored) | Line with a knob |
+| 2 | Stage | Cover in the middle, title right-aligned to its left, buttons on the right | Thin, under the cover, time left |
+| 3 | Cinema | Large cover at the right edge, fading into the dark; large title | Full width along the bottom edge |
+| 4 | Ring | Round cover, buttons on a glass bar | Ring round the cover (a finger on the ring seeks) |
+| 5 | Vinyl | A record peeks out of its sleeve | Row of dots |
+| 6 | Wave | Small cover and title at the top, buttons top right | Bars like an audio track (decoration: the app does not hear the music) |
+| 7 | Night | Black (OLED), thin warm type, large time, amber | Hairline |
+| 8 | Colour field with dock | A field in the cover's colour, cover at the right edge, buttons and time in a glass dock | Thick bar in the dock |
 
-Alles wird mit denselben Mitteln gezeichnet (Szene aus `cover.js`, Overlay aus `designs.js`); nichts dreht sich oder
-bewegt sich außer der Zeit.
+Everything is drawn with the same means (scene from `cover.js`, overlay from `designs.js`). Apart from the time, only
+the glow moves.
 
-## Einstellungen
+## Glow
 
-Auf der Seite ist kein Knopf dafür zu sehen, damit nichts stört. Es gibt zwei unsichtbare Flächen:
+![Glow "Lively" behind the Classic design](docs/screenshots/player-glow.jpg)
 
-- **Tipp in die Ecke oben links** oder **Controller nach oben schieben**: Einstellungen. Die Liste liegt über dem
-  Player; Controller drehen und drücken oder tippen, „Fertig“ schließt sie.
-- **Tipp in die Ecke oben rechts** oder **Controller 1 s gedrückt halten**: Diagnose.
+The glow takes a few colours from the cover (`glow.js` `palette`) and lets five soft clouds of them drift around the
+cover (in "Night" by default one faint halo). In idle mode it stays, round the cover in the middle.
 
-| Einstellung | Werte |
+| Mode | What it looks like |
 |---|---|
-| Design | **Klassik** / Bühne / Kino / Ring / Vinyl / Welle / Nacht (schwarz) / Farbfläche mit Dock |
-| Ruhemodus (nur Cover, wenn unbenutzt) | an (Standard) / aus: Die Bedienelemente bleiben immer sichtbar |
-| Ruhemodus nach | 5 / **8** / 15 / 30 / 60 s (nur bei Ruhemodus an) |
-| Bedienelemente (nur Klassik) | **Rechts vom Cover** / Links vom Cover (die Seite gespiegelt) |
-| Demo-Daten | **Auto** / Immer / Nie |
+| **Calm** (default) | Clouds clearly visible but slow; colours close to the cover |
+| **Lively** | About 2.5× as fast, larger reach, stronger and more saturated colours; still under the text |
+| Off | No glow, no extra work per frame |
 
-Ohne GPU-Renderer öffnet die App stattdessen die Einstellungsliste der HMI.
+How it is drawn, so it stays cheap:
 
-## Quellen und Steuerung
+- No pictures per frame. The clouds are triangles with a colour per corner (op `TRIS`, about 1,300 triangles, one
+  draw call), which the GPU renderer shades. Building them takes about 0.03 ms of JavaScript on a Mac.
+- The cover, its shadow and the record are a second, pre-computed image with per-pixel alpha (pixmap format 1,
+  premultiplied), laid over the clouds. That is how the clouds pass *behind* the cover. It is made once per cover and
+  layout, like the scene.
+- **Frame rate:** 60 fps (smooth) or 30 fps (saves power). 30 fps uses the renderer's own frame cap (message 12); 60 fps
+  sets no cap. With the glow off the app sets no cap either.
+- **In "Night":** by default only a faint halo round the cover, so the black stays black. *Full glow* or *Off* can be
+  chosen (setting **Glow in Night**).
+- Needs the GPU renderer with pixmaps. Without it (PNG into the HMI's picture area) there is no glow.
+- Not yet measured in the car. The diagnosis shows the glow mode and the renderer's fps and draw time, so a photo of it
+  says whether the head unit keeps up.
 
-- **Zuerst `MediaPlayer` je Quelle** (`players.js`: Bluetooth A/B, CarPlay, Android Auto, USB; Felder
-  `currentItemMetadata`, `currentItemTime`, `playerState`). Gezeigt wird die Quelle, die spielt; pausiert bleibt sie, solange
-  die HMI dasselbe Lied zeigt. Das Cover kommt als Datei (Metadaten `COVER_FILE`), die App liest sie (höchstens 2 MB).
-- **Sonst `HmiMediaState`** (Instanz `HMI_CID`, Felder `playerMetadata`, `trackProgress`, `coverArt`): was die HMI als
-  Medium zeigt, etwa Radio. Diese Quelle ist nur Anzeige.
-- **Steuerung** nur für eine `MediaPlayer`-Quelle: ⏮ ⏭ senden `ITEM_PREV` / `ITEM_NEXT` (Drücken und Loslassen über
-  `sendButtonEvent`), die Zeitleiste `setTime`.
-- **⏯ Pause und Weiter** schalten den Hauptlautsprecher stumm und wieder laut, genau wie ein Druck auf den
-  Lautstärkeknopf des Autos (GENIVI-Audio-Manager `org.genivi.am.commandinterface.CommandControl`, `setSinkMuteState`,
-  Lautsprecher 1). Das Auto pausiert dabei selbst das Telefon und setzt beim Lautschalten fort. Grund: Im G23
-  (2026-12-05, Spotify über Bluetooth) beantwortete das Auto `sendButtonEvent` `PAUSE`, `PLAY` und `STOP` mit „OK“, die
-  Musik lief aber weiter. Stummschalten pausierte sie nach 1,4 s, Lautschalten startete sie wieder. War das Lied am Telefon
-  pausiert (nicht stumm), drückt die App zusätzlich `PLAY`. Ohne Audio-Manager nimmt sie die Tasten `PAUSE` / `PLAY`.
-- Das sind die einzigen Methoden, die die App aufruft (`app.json` `"_methods"`); sie schreibt keine Felder. Das Log zeigt
-  `control: next -> ITEM_NEXT OK`, `control: play -> MUTE OK` oder den Fehler der Quelle, nie Titel. Ohne steuerbare
-  Quelle: `control: <Aktion> (keine steuerbare Quelle: HmiMediaState)`.
-- Warum so: Im G23 (2026-12-05, Bluetooth) kamen die Cover-Teilstücke von `HmiMediaState` nie vollständig an,
-  `MediaPlayer[ExternalDeviceBtA]` lieferte Titel, Zeit in ms, Zustand und ein JPEG-Cover als Datei.
-- Dazu kommt der Drehgeber (`FrontCCU.statusRotaryEncoderState`, nur lesend), um das Vollbild zu wecken.
+## Language
 
-## Grenzen
+- **Automatic** (the default): the app reads the car's display language over SOME/IP
+  (`de.bmw.infotainment.hmi.hmicontext.HMIContext`, instance `HMI_CID`, field `currentDisplayLanguage`; the Store app
+  robertn_store reads the same field). German (`DEUTSCH`) gives German, every other language English. The value is
+  kept for the next start, so the first frame is already in the right language. The log shows
+  `HMI language: <value> -> de|en`.
+- **Setting Language:** Automatic / Deutsch / English.
+- The page, the tile and the settings list are drawn in the chosen language (`lang.js`). Texts the HMI itself shows
+  (the app's settings screen without the renderer, the "Diagnosis" button) come from the HMI's language tables:
+  English in all of them, German in `de_DE` (`"hmiTexts"` in `app.json`).
+- The diagnosis stays German: it is a tool for reading the car's log.
 
-- CarPlay und USB laufen über dieselbe `MediaPlayer`-Schnittstelle, sind im Auto aber noch nicht geprüft.
-- Kein Internet, keine Spotify-API, kein Kombi, kein HUD.
-- Der Ruhemodus braucht den GPU-Renderer (`idrive7-renderd`) und das Controller-Gate. Ohne beides zeichnet die App als
-  PNG in den Bildbereich der HMI, dann ohne Ruhemodus und ohne Bedienung.
-- Touch im Vollbild braucht den Dialekt mgu-render/1 mit Pixmaps (`"pixmaps": true` in `app.json`, Kit-Änderung siehe
-  `kit/PATCHES-np.md`). Bietet der Renderer keine Pixmaps, fällt die App auf den Upstream-Dialekt zurück: Bilder und
-  Controller gehen dann, Touch nicht.
-- Pause ist Stummschalten: Während der Pause ist das Auto stumm, wie nach einem Druck auf den Lautstärkeknopf. Wer am
-  Knopf wieder laut dreht, startet die Musik ebenfalls.
-- **Im Auto geprüft (G23, Bluetooth):** Cover-Datei lesbar, ⏮ ⏭ und Spulen gehen, Pause/Weiter über das Stummschalten
-  live getestet. CarPlay ist noch offen.
-- Die große Kachel: Die HMI schneidet seitlich etwa 9 % und oben und unten etwa 8 % ab und legt oben und unten einen
-  eigenen dunklen Schatten darüber, den die App nicht entfernen kann. Der Inhalt bleibt davon weg (`startWidget.safe` =
-  [seitlich, oben, unten]): kleines Cover links, rechts Titel, Interpret und eine kurze Zeitleiste.
-- Die halbe Kachel zeigt Text in Textfeldern der HMI. Umlaute gehen dort über die Textliste der Kachel als StringId
-  (`kit/runtime/widget-text.js`, `startWidget.unicodeText`), wie BMWs eigene Medienkachel sie zeigt. Klappt das nicht,
-  schreibt der Kit sie um (Ü → Ue); das Log sagt einmal `widget text: Unicode ueber StringId` oder warum nicht.
-- Spulen ganz an den Anfang geht auf 0:01: Im G23 wurde `setTime(0)` nicht übernommen, jede andere Zeit schon.
+## Settings
 
-## Aufbau
+There is no visible button for them on the page, so nothing gets in the way. There are two invisible areas:
+
+- **Tap the top-left corner** or **push the controller up**: settings. The list lies over the player; turn and press
+  the controller or tap; "Done" closes it.
+- **Tap the top-right corner** or **hold the controller pressed for 1 s**: diagnosis.
+
+| Setting | Values (default in bold) |
+|---|---|
+| Design | **Classic** / Stage / Cinema / Ring / Vinyl / Wave / Night (black) / Colour field with dock |
+| Glow (moving cover colours) | Off / **Calm** / Lively |
+| Glow frame rate | **60 fps (smooth)** / 30 fps (saves power) (only with the glow on) |
+| Glow in Night | **Faint halo round the cover** / Full glow / Off (only in Night, with the glow on) |
+| Idle mode (cover only when unused) | **on** / off: the controls always stay visible |
+| Idle mode after | 5 / **8** / 15 / 30 / 60 s (only with idle mode on) |
+| Controls (Classic) | **Right of the cover** / Left of the cover (the page mirrored) |
+| Language | **Automatic (as the car)** / Deutsch / English |
+| Demo data | **Auto** / Always / Never |
+
+Without the GPU renderer the app opens the HMI's settings list instead.
+
+## Sources and control
+
+- **First `MediaPlayer` per source** (`players.js`: Bluetooth A/B, CarPlay, Android Auto, USB; fields
+  `currentItemMetadata`, `currentItemTime`, `playerState`). The source that is playing is shown; a paused source stays
+  as long as the HMI shows the same song. The cover comes as a file (metadata `COVER_FILE`), which the app reads (at
+  most 2 MB).
+- **Otherwise `HmiMediaState`** (instance `HMI_CID`, fields `playerMetadata`, `trackProgress`, `coverArt`): whatever the
+  HMI shows as media, radio for example. This source is display only.
+- **Control** only for a `MediaPlayer` source: ⏮ ⏭ send `ITEM_PREV` / `ITEM_NEXT` (press and release via
+  `sendButtonEvent`), the timeline `setTime`.
+- **⏯ Pause and resume** mute and unmute the main speaker, exactly like a press on the car's volume knob (GENIVI audio
+  manager `org.genivi.am.commandinterface.CommandControl`, `setSinkMuteState`, speaker 1). The car then pauses the phone
+  itself and resumes it on unmute. Why: in the G23 (2026-12-05, Spotify over Bluetooth) the car answered
+  `sendButtonEvent` `PAUSE`, `PLAY` and `STOP` with "OK", but the music kept playing. Muting paused it after 1.4 s,
+  unmuting started it again. If the song was paused on the phone (not muted), the app also presses `PLAY`. Without the
+  audio manager it uses the `PAUSE` / `PLAY` buttons.
+- These are the only methods the app calls (`"_methods"` in `app.json`); it writes no fields. The log shows
+  `control: next -> ITEM_NEXT OK`, `control: play -> MUTE OK` or the source's error, never titles. Without a
+  controllable source: `control: <action> (keine steuerbare Quelle: HmiMediaState)`.
+- Why this way: in the G23 (2026-12-05, Bluetooth) the cover chunks of `HmiMediaState` never arrived complete, while
+  `MediaPlayer[ExternalDeviceBtA]` delivered title, time in ms, state and a JPEG cover as a file.
+- On top of that the rotary encoder (`FrontCCU.statusRotaryEncoderState`, read only) wakes the full screen, and
+  `HMIContext.currentDisplayLanguage` (read only) sets the language.
+
+## Limits
+
+- CarPlay and USB go through the same `MediaPlayer` interface but have not been checked in the car yet.
+- No internet, no Spotify API, no instrument cluster, no HUD.
+- Idle mode and the glow need the GPU renderer (`idrive7-renderd`) and the controller gate. Without them the app draws a
+  PNG into the HMI's picture area, then without idle mode, glow or controls.
+- Touch in the full screen needs the mgu-render/1 dialect with pixmaps (`"pixmaps": true` in `app.json`; kit changes in
+  `kit/PATCHES-np.md`). If the renderer offers no pixmaps, the app falls back to the upstream dialect: pictures and the
+  controller work, touch and the glow do not.
+- Pause is mute: while paused the car is muted, as after a press on the volume knob. Turning the knob up starts the
+  music as well.
+- **Checked in the car (G23, Bluetooth):** cover file readable, ⏮ ⏭ and seeking work, pause/resume via mute tested
+  live. CarPlay is still open. The glow and the language detection (0.5.0) are not yet checked in the car.
+- The large tile: the HMI crops about 9 % at the sides and about 8 % at the top and bottom, and lays its own dark shadow
+  over the top and bottom, which the app cannot remove. The content stays clear of it (`startWidget.safe` =
+  [side, top, bottom]): a small cover on the left; title, artist and a short timeline on the right.
+- The half tile shows text in the HMI's text fields. Umlauts get there through the tile's text list as a StringId
+  (`kit/runtime/widget-text.js`, `startWidget.unicodeText`), the way BMW's own media tile shows them. If that fails, the
+  kit rewrites them (Ü → Ue); the log says once `widget text: Unicode ueber StringId` or why not.
+- Seeking right to the start goes to 0:01: in the G23 `setTime(0)` was not taken, every other time was.
+
+## Structure
 
 ```
 apps/gs_nowplaying/
-  main.js     verbindet alles: Quellen, Steuerung, Covers, Kachel, Vollbild, Diagnose, Controller
-  players.js  MediaPlayer je Quelle: Titel, Zeit, Zustand, Cover-Datei; Tasten und Spulen
-  media.js    Modell: MediaPlayer zuerst, sonst HmiMediaState (meta.js: Felder lesen, chunks.js: Cover-Teilstücke)
-  demo.js     Demo-Lieder für PC und Emulator
-  decode.js   PNG (eigener Decoder) und JPEG (jpeg_decoder.js = jpeg-js)
-  img.js      Verkleinern, Weichzeichnen, Ton, abgerundetes Einsetzen, Schatten
-  cover.js    Cover-Cache und fertige, deckende Szenen in Zielgröße
-  tile.js     Kachel (Bild für die große, Textzellen für die halbe Kachel)
-  player.js   Vollbild, Ruhemodus, Überblendungen
-  diag.js     zeichnet die Diagnose im Vollbild (Seite, Blättern, Schließen)
-  NOTICE      Herkunft und Lizenztexte, geht mit ins Paket
-  report.js   Diagnose in fünf Seiten und als Datei (diagnose.txt / diagnose.json)
-  hmijob.js   startet den Kachel-Scan einmal, spät, und legt das Ergebnis ab
-  hmi_scan.js liest HmiMain3D und die .pbw-Dateien: welche Startbildschirm-Kacheln Bilder tragen (nur lesend)
-  fmt.js      Zeiten, ASCII-Umschrift, Kürzen
-kit/          Kopie von cauliflowermossgrape/idrive7-apps (Runtime, Renderer 2.1.11, Werkzeuge)
-              plus eigene Schrift-Atlanten kit/runtime/fonts/np_*.json (mit Umlauten)
+  main.js     ties everything together: sources, control, covers, tile, full screen, glow, language, diagnosis, controller
+  players.js  MediaPlayer per source: title, time, state, cover file; buttons and seeking
+  media.js    model: MediaPlayer first, else HmiMediaState (meta.js: reading fields, chunks.js: cover chunks)
+  demo.js     demo songs for the PC and the emulator
+  decode.js   PNG (own decoder) and JPEG (jpeg_decoder.js = jpeg-js)
+  img.js      scaling, blurring, tone, rounded pasting, shadows
+  cover.js    cover cache, finished opaque scenes at target size, and the cover "front" with alpha for the glow
+  glow.js     the glow: colours from the cover, cloud paths per mode, triangles per frame
+  lang.js     English and German words, the HMI language, the settings' labels
+  tile.js     tile (a picture for the large one, text cells for the half one)
+  player.js   full screen, idle mode, cross-fades, the glow layer
+  designs.js  the eight designs' overlays (text, timeline, buttons)
+  diag.js     draws the diagnosis in the full screen (page, paging, closing)
+  NOTICE      origin and licence texts, goes into the package
+  report.js   diagnosis in five pages and as a file (diagnose.txt / diagnose.json)
+  hmijob.js   starts the tile scan once, late, and stores the result
+  hmi_scan.js reads HmiMain3D and the .pbw files: which home-screen tiles carry pictures (read only)
+  fmt.js      times, ASCII transliteration, shortening
+  icon.png    app icon, 140×140 (tools/make_np_icon.js)
+kit/          copy of cauliflowermossgrape/idrive7-apps (runtime, renderer 2.1.11, tools)
+              plus own font atlases kit/runtime/fonts/np_*.json (with umlauts)
 test/         node test/run.js
-tools/        bake_np_fonts.py backt die Schriften
+tools/        bake_np_fonts.py bakes the fonts; make_np_icon.js draws the icon
 ```
 
-Weil der Renderer Bilder nach dem nächstgelegenen Pixel skaliert und Bilder kein Alpha pro Pixel haben, setzt
-`cover.js` pro Cover und Layout ein fertiges Bild zusammen und schickt es nur bei einer Änderung an den Renderer. Text,
-Leiste und Knöpfe werden live darüber gezeichnet.
+The renderer scales pictures by nearest pixel, so `cover.js` puts together one finished picture per cover and layout
+and sends it to the renderer only when it changes. Text, timeline and buttons are drawn live over it. With the glow on
+there is one more picture per cover and layout: the cover "front", with per-pixel alpha, over the clouds.
 
-## Diagnose
+## Diagnosis
 
-Öffnen: im Vollbild den Controller 1 s gedrückt halten, auf ⓘ tippen oder den HMI-Knopf „Diagnose“ wählen. Die
-Diagnose erscheint im selben Bildschirm wie der Player (ein eigener HMI-Bildschirm wurde von der HMI als Popup behandelt
-und flackerte mit dem Player). Blättern: Tipp auf ‹ und › oder Controller drehen (ein Ring wandert über ‹ › ✕) und
-drücken. Schließen: ✕, Controller nach links schieben, 1 s gedrückt halten oder wieder „Diagnose“. Unten stehen Punkte für
-die Seiten, rechts Version, Seite und Uhrzeit, damit ein Foto für sich spricht.
+To open it: in the full screen hold the controller pressed for 1 s, tap the top-right corner, or choose the HMI button
+"Diagnosis". It appears on the same screen as the player (a separate HMI screen was treated by the HMI as a popup and
+flickered with the player). Paging: tap ‹ and ›, or turn the controller (a ring moves over ‹ › ✕) and press. Closing:
+✕, push the controller left, hold it for 1 s, or "Diagnosis" again. Dots for the pages are at the bottom; version, page
+and time on the right, so a photo speaks for itself. The diagnosis is in German.
 
-| Seite | Inhalt |
+| Page | Contents |
 |---|---|
-| Quelle | gezeigte Quelle, ob steuerbar, letzter Befehl und Antwort, MediaPlayer-Quellen, Darstellung, Renderer |
-| Cover | Teilstücke, Format (JPEG/PNG), Größe, Dekodierzeit, Fehler; Cover-Dateien gelesen, Fehlercode und Ordner |
-| Schnittstellen | alle Medienquellen im Vergleich (MediaPlayer je Quelle, HmiMediaState, CarPlay, Katalog) |
-| HMI-Kacheln | Kachel-Vorlagen der HMI: welche ein Bild tragen, mit Maske, Größe (Scan 60 s nach dem Start, einmal je HMI-Stand) |
-| System | Laufzeit, Speicher, Node, Stand der Berichtsdatei |
+| Quelle (source) | source shown, whether controllable, last command and answer, MediaPlayer sources, display mode (glow, renderer fps and ms, language), renderer |
+| Cover | chunks, format (JPEG/PNG), size, decode time, errors; cover files read, error code and folder |
+| Schnittstellen (interfaces) | all media sources side by side (MediaPlayer per source, HmiMediaState, CarPlay, catalogue) |
+| HMI-Kacheln (HMI tiles) | the HMI's tile templates: which carry a picture, with mask, size (scan 60 s after start, once per HMI version) |
+| System | uptime, memory, Node, state of the report file |
 
-Dieselben Werte schreibt die App als `diagnose.txt` und `diagnose.json` in ihren Datenordner: 90 s nach dem Start, alle
-10 min und alle 10 s, solange die Diagnose offen ist. Dazu kommt `hmi_scan.json`. Keine Titel, Interpreten oder Bilder.
-Abholen per ENET, nur lesend: `setup/4-nowplaying-diagnose-holen.sh` legt die Dateien und das Log der App unter
-`setup/state/nowplaying/` ab.
+The app writes the same values as `diagnose.txt` and `diagnose.json` into its data folder: 90 s after start, every
+10 min, and every 10 s while the diagnosis is open. Plus `hmi_scan.json`. No titles, artists or pictures. To fetch them
+over ENET, read only: `setup/4-nowplaying-diagnose-holen.sh` puts the files and the app's log under
+`setup/state/nowplaying/`.
 
-## Testen ohne Auto
+## Testing without a car
 
 ```bash
 node test/run.js
 ```
 
-Alle Unit-Tests. Vorschaubilder landen in `preview/`.
+All unit tests. Preview pictures go to `preview/`.
 
 ```bash
 node test/make_fixtures.js
 ```
 
-Erzeugt die Test-Covers neu (braucht `sips` unter macOS).
+Makes the test covers again (needs `sips` on macOS).
 
 ```bash
 node kit/tools/emu.js gs_nowplaying
 ```
 
-Emulator unter http://localhost:8077, dort mit Demo-Liedern.
+Emulator at http://localhost:8077, with demo songs.
 
 ```bash
 python3 kit/tools/build.py gs_nowplaying --preview-only
 ```
 
-Offline-Vorschau des Pakets, ohne SDK.
+Offline preview of the package, without the SDK.
 
-Die App läuft im Auto unter Node 8.16. `test/syntax.test.js` prüft, dass keine neuere Syntax verwendet wird.
+In the car the app runs on Node 8.16. `test/syntax.test.js` checks that no newer syntax is used.
 
 ## Installation
 
-Dieses Repo ist eine Store-Quelle (`mgu-repo.json` in der Wurzel, Kanal „Branch“). Der Store baut die App auf der
-Headunit und lädt dafür nur den App-Ordner, `kit/tools/build.py` und die Pfade unter `"shared"` (etwa 3 MB); Tests,
-Emulator, Renderer-Quellen und Vorschauen bleiben auf GitHub. Ins installierte Paket kommt nur, was die App lädt
-(`"package"` in `app.json`, etwa 1,2 MB). `node test/run.js store_build` stellt diesen Ablauf nach.
+This repo is a Store source (`mgu-repo.json` in the root, channel "Branch"). The Store builds the app on the head unit
+and only downloads the app folder, `kit/tools/build.py` and the paths under `"shared"` (about 3 MB) for that; tests,
+emulator, renderer sources and previews stay on GitHub. The installed package only carries what the app loads
+(`"package"` in `app.json`, about 1.4 MB). `node test/run.js store_build` replays this.
 
-Kein BMW-SDK im Repo: `oap-sdk/` ist ignoriert; die Headunit legt dort das SDK ihrer Spender-App ab.
+No BMW SDK in the repo: `oap-sdk/` is ignored; the head unit puts its donor app's SDK there.
 
-Die Quelle verlangt `idrive7-renderd` 2.1.11 und `mgu-inputgate` 1.0.0. Der Store bindet Werkzeuge an ihre erste
-Quelle: Wer sie schon aus cauliflowermossgrape/idrive7-apps hat, aktualisiert sie dort (die aktuelle Fassung ist neuer
-als 2.1.11). Am Fahrzeug wird nichts ohne ausdrücklichen Auftrag installiert.
+The source requires `idrive7-renderd` 2.1.11 and `mgu-inputgate` 1.0.0. The Store ties tools to their first source: if
+you already have them from cauliflowermossgrape/idrive7-apps, update them there (the current version there is newer
+than 2.1.11).
 
-## Herkunft und Lizenzen
+## Origin and licences
 
-- Kit: © cauliflowermossgrape u. a., MIT (`LICENSE`).
-- `apps/gs_nowplaying/jpeg_decoder.js`: jpeg-js 0.4.4, BSD-3-Clause. Für Node 8 eine Zeile geändert. Liegt oben im
-  App-Ordner, weil `build.py` Unterordner zu `.pack`-Dateien packt (ein `require` dorthin ginge im Auto ins Leere).
-- Schriften `np_*`: aus der Ubuntu-Schriftfamilie gebacken (Ubuntu Font Licence 1.0, https://ubuntu.com/legal/font-licence).
-- `hmi_scan.js` und `probe.js` übernehmen Teile von arefahmad/idrive7-apps (MIT). Herkunft und alle Lizenztexte stehen in
-  `apps/gs_nowplaying/NOTICE`; die Datei geht mit ins Paket.
-- Wie die Cover-Teilstücke zusammengesetzt werden, ist eigenständig geschrieben. Die Feldnamen von `HmiMediaState`
-  stammen aus der öffentlichen App „Cockpit Plus“ (GPL-3.0), deren Code nicht übernommen wurde.
+- Kit: © cauliflowermossgrape et al., MIT (`LICENSE`).
+- `apps/gs_nowplaying/jpeg_decoder.js`: jpeg-js 0.4.4, BSD-3-Clause, with one line changed for Node 8. It sits at the
+  top of the app folder because `build.py` packs subfolders into `.pack` files (a `require` into one would miss in the
+  car).
+- Fonts `np_*`: baked from the Ubuntu font family (Ubuntu Font Licence 1.0, https://ubuntu.com/legal/font-licence).
+- `hmi_scan.js` and `probe.js` take parts of arefahmad/idrive7-apps (MIT). Origin and all licence texts are in
+  `apps/gs_nowplaying/NOTICE`; the file goes into the package.
+- How the cover chunks are put together is written independently. The field names of `HmiMediaState` come from the
+  public app "Cockpit Plus" (GPL-3.0), whose code was not taken.
+- The way the HMI language is read (`HMIContext.currentDisplayLanguage`) follows robertn_store; no code was taken.

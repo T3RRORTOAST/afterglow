@@ -15,6 +15,7 @@
  * keeps clear of both. The scene has no bottom shade of its own any more.
  */
 const { fmtTime, fit, clamp } = require('./fmt');
+const { t: tr } = require('./lang');
 
 const WHITE = '#ffffff';
 const DIM = [255, 255, 255, 184];      // .72
@@ -132,7 +133,7 @@ function draw(rec, L, model, imgId) {
             rec.text(a, ax, y + T.gap + capA, T.artistSize, DIM, aOpt);
         }
     } else {
-        const msg = m.iface === 'missing' ? 'Keine Daten' : 'Keine Wiedergabe';
+        const msg = tr(m.iface === 'missing' ? 'No data' : 'Nothing playing');
         const o = { font: 'np_med', literal: true, align: 'center' };
         let size = T.titleSize * 0.85;
         if (rec.textWidth(msg, size, o) > T.w) size = T.artistSize;
@@ -167,7 +168,7 @@ function cells(model, big) {
     if (has) {
         title = clean(m.title) || clean(m.artist);
         artist = clean(m.title) ? clean(m.artist) : '';
-    } else title = 'Keine Wiedergabe';
+    } else title = tr('Nothing playing');
     return {
         Title: [on ? title : '', 'Text'],
         TextRecordings: [on ? artist : '', 'Text'],

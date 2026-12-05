@@ -482,6 +482,16 @@ WIDGET_COMPONENT_ID = 501
 WIDGET_TEXT_SLOTS = 48   # = kit/runtime/mgu.js
 
 
+def hmi_texts(spec, strings, lang):
+    """The HMI text table for one language (e.g. de_DE): app.json "hmiTexts": { "<lang>": { English: own text } }
+    replaces the texts it names; every other language keeps the strings as they are (the app's default language).
+    The HMI shows the table of its own display language. (now-playing patch, kit/PATCHES-np.md)"""
+    words = (spec.get('hmiTexts') or {}).get(lang)
+    if not isinstance(words, dict):
+        return strings
+    return {k: (words.get(v, v) if isinstance(v, str) else v) for k, v in strings.items()}
+
+
 def build_start_widget(spec, app_id, icon_src, out, pkg_out=None):
     """app.json "startWidget" -> rhmiDataStartWidget/ (installed format), the home-screen widget.
 
@@ -725,7 +735,7 @@ def build(app_id, language='en', preview_only=False):
     open(os.path.join(pr, 'uiDescriptions', 'ID7', 'application.xml'), 'w', encoding='utf-8', newline='\n').write(xml)
     json.dump(uidesc, open(os.path.join(pr, 'uiDescriptions', 'ID7', 'uiDescription.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
     for lang in LANGS:
-        json.dump(strings, open(os.path.join(pr, 'variantGroups', 'Common', 'texts', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
+        json.dump(hmi_texts(spec, strings, lang), open(os.path.join(pr, 'variantGroups', 'Common', 'texts', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
     make_icon(spec, os.path.join(pr, 'variantGroups', 'Common', 'images', icon))
 
     ir = os.path.join(stage, 'rhmiData')
@@ -742,7 +752,7 @@ def build(app_id, language='en', preview_only=False):
     open(os.path.join(ir, 'uiDescription', 'application.xml'), 'w', encoding='utf-8', newline='\n').write(xml)
     json.dump(uidesc, open(os.path.join(ir, 'uiDescription', 'uiDescription.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
     for lang in LANGS:
-        json.dump(strings, open(os.path.join(ir, 'strings', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
+        json.dump(hmi_texts(spec, strings, lang), open(os.path.join(ir, 'strings', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
     shutil.copy(os.path.join(pr, 'variantGroups', 'Common', 'images', icon), os.path.join(ir, 'resources', icon))
     if spec.get('startWidget'):
         info = build_start_widget(spec, app_id, os.path.join(ir, 'resources', icon), os.path.join(stage, 'rhmiDataStartWidget'),

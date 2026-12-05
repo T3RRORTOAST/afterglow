@@ -19,6 +19,7 @@
  */
 const { clamp, ease } = require('./fmt');
 const designs = require('./designs');
+const glow = require('./glow');
 
 const HAIR_TRACK = [255, 255, 255, 26];    // .10
 const HAIR_FILL = [255, 255, 255, 140];    // .55
@@ -145,8 +146,26 @@ function hairline(rec, L, model) {
 }
 
 /**
- * Draw the page. ids = { cur: { awake, idle }, prev: { awake, idle } | null } (0 = not there yet),
- * st from Player.step(), actions = { press(key) }, hl = { focus, pressed, scrub } (optional; scrub: the time bar is dragged).
+ * The moving glow (glow.js) between the scenes and their fronts (cover.js front: the cover, the record and the
+ * shadow again, see-through where the glow may show). g = { pal, t, mode, night, LI }; fronts = { cur, prev }
+ * each { awake, idle } of { id, x, y, w, h } (null: not there). Without the current fronts nothing is drawn (the
+ * glow would lie over the cover).
+ */
+function glowLayer(rec, L, g, fronts, idle, xf) {
+    const cur = fronts && fronts.cur;
+    if (!g || !cur || (idle < 1 && !cur.awake) || (idle > 0 && !cur.idle)) return false;
+    if (idle < 1) { rec.alpha(1 - idle); glow.draw(rec, L, g.pal, g.t, g.mode, g.night); }
+    if (idle > 0 && g.LI) { rec.alpha(idle); glow.draw(rec, g.LI, g.pal, g.t, g.mode, g.night); }
+    const fr = (f, a) => { if (f && a > 0) { rec.alpha(a); rec.image(f.id, f.x, f.y, f.w, f.h); } };
+    const both = (set, a) => { if (!set) return; fr(set.awake, a * (1 - idle)); fr(set.idle, a * idle); };
+    if (xf && fronts.prev) { both(fronts.prev, 1); both(cur, ease(xf.t)); } else both(cur, 1);
+    return true;
+}
+
+/**
+ * Draw the page. ids = { cur: { awake, idle }, prev: { awake, idle } | null } (0 = not there yet), and with the
+ * glow on ids.glow (glowLayer: g) and ids.fronts; st from Player.step(), actions = { press(key) },
+ * hl = { focus, pressed, scrub } (optional; scrub: the time bar is dragged).
  */
 function draw(rec, L, model, st, ids, actions, hl) {
     const idle = st && st.idle > 0 ? st.idle : 0;
@@ -158,6 +177,8 @@ function draw(rec, L, model, st, ids, actions, hl) {
     } else {
         scene(rec, L, cur, 1, idle);
     }
+    // 1b. the glow, and the cover again over it
+    if (ids && ids.glow) glowLayer(rec, L, ids.glow, ids.fronts, idle, st && st.xfade);
     // 2. overlay
     if (idle < 1) { rec.alpha(1 - idle); designs.D[L.design || 'klassik'].draw(rec, L, model || {}, hl); }
     // 3. idle hairline

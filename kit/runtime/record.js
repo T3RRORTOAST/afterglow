@@ -59,12 +59,15 @@ function atlasId(f, family) {
 }
 function atlasById(id) { const a = atlasList.find((x) => x.id === id); return a ? a.f : null; }
 
-// pixel images (e.g. a game's frame): id -> { w, h, data (RGBA bytes), ver }. setImage() bumps ver;
-// a frame records id + ver, so a changed picture is a changed frame, and the transport uploads it
+// pixel images (e.g. a game's frame): id -> { w, h, data (RGBA bytes), ver, premul }. setImage() bumps ver;
+// a frame records id + ver, so a changed picture is a changed frame, and the transport uploads it.
+// opts.premul: the bytes are premultiplied RGBA and the picture is see-through where alpha < 255 (mgu-render/1
+// pixmap format 1); otherwise it is shown opaque (now-playing patch, kit/PATCHES-np.md)
 const imageById = new Map();
-function setImage(id, w, h, data) {
+function setImage(id, w, h, data, opts) {
     const im = imageById.get(id) || { ver: 0 };
     im.w = w | 0; im.h = h | 0; im.data = data; im.ver = (im.ver + 1) >>> 0;
+    im.premul = !!(opts && opts.premul);
     imageById.set(id, im);
     return im;
 }
@@ -208,6 +211,18 @@ class Recorder {
         }
         this.n = i; return this;
     }
+    /**
+     * Triangles with a colour per corner, blended across each (the renderer's TRIS): v = [x, y, c, x, y, c, ...],
+     * three corners a triangle, c a colour (0xRRGGBBAA or anything pack() takes). (now-playing patch)
+     */
+    shadedTris(v) {
+        const k = Math.floor(v.length / 9);
+        if (!k) return this;
+        this._grow(2 + k * 9); const f = this.f, u = this.u; let i = this.n;
+        u[i++] = OP.TRIS; u[i++] = k;
+        for (let j = 0; j < k * 9; j += 3) { f[i++] = v[j]; f[i++] = v[j + 1]; u[i++] = pack(v[j + 2]); }
+        this.n = i; return this;
+    }
     /** Global opacity (0..1) for what follows; 1 to end. */
     alpha(a) { this._grow(2); this.u[this.n++] = OP.ALPHA; this.f[this.n++] = a; return this; }
     /**
@@ -339,8 +354,10 @@ function play(words, real) {
         case OP.TRIS: {
             const k = u[i++];
             for (let t = 0; t < k; t++) {
-                const b = i + t * 9;
-                cv.triangle([[f[b], f[b + 1]], [f[b + 3], f[b + 4]], [f[b + 6], f[b + 7]]], col(u[b + 2]));
+                const b = i + t * 9, pts = [[f[b], f[b + 1]], [f[b + 3], f[b + 4]], [f[b + 6], f[b + 7]]];
+                // a colour per corner (a gradient, as the renderer draws it) where the corners differ
+                if ((u[b + 2] !== u[b + 5] || u[b + 2] !== u[b + 8]) && cv.shadedTriangle) cv.shadedTriangle(pts, [col(u[b + 2]), col(u[b + 5]), col(u[b + 8])]);
+                else cv.triangle(pts, col(u[b + 2]));
             }
             i += k * 9; break;
         }
@@ -353,7 +370,7 @@ function play(words, real) {
             i += k * 8; break;
         }
         case OP.LAYER: { const L = layerById.get(u[i]); if (L) cv.blit(softLayer(L), f[i + 1], f[i + 2]); i += 3; break; }
-        case OP.IMAGE: { const im = imageById.get(u[i]); if (im && cv.drawImage) cv.drawImage(im.data, im.w, im.h, f[i + 2], f[i + 3], f[i + 4], f[i + 5]); i += 6; break; }
+        case OP.IMAGE: { const im = imageById.get(u[i]); if (im && cv.drawImage) cv.drawImage(im.data, im.w, im.h, f[i + 2], f[i + 3], f[i + 4], f[i + 5], im.premul); i += 6; break; }
         case OP.CLIP: clip = [f[i], f[i + 1], f[i + 2], f[i + 3]]; i += 4; break;     // (software path: ignored)
         case OP.NOCLIP: clip = null; break;
         case OP.ALPHA: alpha = f[i]; i += 1; break;

@@ -1,0 +1,92 @@
+'use strict';
+/**
+ * lang.js - the app's words in English (the default, as written in the code and app.json) and German.
+ *
+ *   t(s, vars)          -> s in the current language; '{name}' in it is replaced by vars.name
+ *   set('de' | 'en')    -> true if the language changed
+ *   get()               -> 'de' | 'en'
+ *   fromHmi(v)          -> the language for the HMI's display language v (HMIContext.currentDisplayLanguage, an
+ *                          enum: 'DEUTSCH' ... as a name): 'de' for German, 'en' for any other, null when v says
+ *                          nothing (a number, empty) - the Store app (robertn_store) reads the same field
+ *   localize(schema)    -> the settings' labels and option names (app.json, English) in the current language,
+ *                          in place (the kit's settings sheet reads them as it draws)
+ *
+ * Only what the page, the tile and the settings show. The diagnosis stays German (a tool for the car's log).
+ */
+
+const DE = {
+    // page and tile
+    'Nothing playing': 'Keine Wiedergabe',
+    'No data': 'Keine Daten',
+    'NOW PLAYING': 'LÄUFT GERADE',
+    '{t} left': 'noch {t}',
+    // the settings sheet
+    'Settings': 'Einstellungen',
+    'Done': 'Fertig',
+    'Back': 'Zurück',
+    // the settings (app.json)
+    'Design': 'Design',
+    'Classic': 'Klassik',
+    'Stage': 'Bühne',
+    'Cinema': 'Kino',
+    'Ring': 'Ring',
+    'Vinyl': 'Vinyl',
+    'Wave': 'Welle',
+    'Night (black)': 'Nacht (schwarz)',
+    'Colour field with dock': 'Farbfläche mit Dock',
+    'Glow (moving cover colours)': 'Glow (bewegte Cover-Farben)',
+    'Off': 'Aus',
+    'Calm': 'Ruhig',
+    'Lively': 'Lebendig',
+    'Glow frame rate': 'Glow-Bildrate',
+    '60 fps (smooth)': '60 fps (flüssig)',
+    '30 fps (saves power)': '30 fps (sparsam)',
+    'Glow in Night': 'Glow bei Nacht',
+    'Faint halo round the cover': 'Leichter Schein ums Cover',
+    'Full glow': 'Voller Glow',
+    'Idle mode (cover only when unused)': 'Ruhemodus (nur Cover, wenn unbenutzt)',
+    'Idle mode after': 'Ruhemodus nach',
+    'Controls (Classic)': 'Bedienelemente (Klassik)',
+    'Right of the cover': 'Rechts vom Cover',
+    'Left of the cover': 'Links vom Cover',
+    'Language': 'Sprache',
+    'Automatic (as the car)': 'Automatisch (wie das Auto)',
+    'Demo data': 'Demo-Daten',
+    'Auto': 'Auto',
+    'Always': 'Immer',
+    'Never': 'Nie',
+};
+
+let cur = 'en';
+
+function t(s, vars) {
+    let out = cur === 'de' && Object.prototype.hasOwnProperty.call(DE, s) ? DE[s] : s;
+    if (vars) Object.keys(vars).forEach((k) => { out = out.split('{' + k + '}').join(String(vars[k])); });
+    return out;
+}
+function set(l) {
+    const v = l === 'de' ? 'de' : 'en';
+    if (v === cur) return false;
+    cur = v;
+    return true;
+}
+function get() { return cur; }
+
+function fromHmi(v) {
+    if (v && typeof v === 'object') v = v.value !== undefined ? v.value : v.language;
+    if (typeof v !== 'string' || !v.trim()) return null;
+    return /DEUTSCH|^DE(_|$)/i.test(v.trim()) ? 'de' : 'en';
+}
+
+// the English texts of each setting, kept the first time (the schema's own are then overwritten)
+const orig = new Map();
+function localize(schema) {
+    (schema || []).forEach((s) => {
+        if (!orig.has(s)) orig.set(s, { label: s.label, options: (s.options || []).map((o) => o[1]) });
+        const o = orig.get(s);
+        if (o.label !== undefined) s.label = t(o.label);
+        (s.options || []).forEach((opt, i) => { if (o.options[i] !== undefined) opt[1] = t(o.options[i]); });
+    });
+}
+
+module.exports = { t, set, get, fromHmi, localize, DE };

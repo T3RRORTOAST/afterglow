@@ -42,7 +42,7 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design })[k], onChange: () => {}, schema: [] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps })[k], set: () => {}, onChange: () => {}, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
         display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
@@ -550,7 +550,7 @@ test('main: Zeitleiste im Ruhemodus nur wecken; HmiMediaState allein nicht spulb
 test('main: Einstellungen über die unsichtbare Ecke oben links und Controller nach oben, Blatt hält Controller und Finger', () => withTimers(async () => {
     const clock = clockShift();
     try {
-        const st = fakeCtx({ full: true, idleAfter: 30 });
+        const st = fakeCtx({ full: true, idleAfter: 30, language: 'de' });
         const sheets = [];
         st.ctx.sheet = (sh) => { sheets.push(sh); return true; };
         await impl.start(st.ctx);
@@ -565,6 +565,7 @@ test('main: Einstellungen über die unsichtbare Ecke oben links und Controller n
         R.text = function (s) { R.said.push(String(s)); return t0.apply(null, arguments); };
         sheets[0].draw(R, { bg: '#000000', text: '#ffffff', dim: '#888888', accent: '#1c69d4' });
         assert.ok(R.said.indexOf('Fertig') >= 0, 'German Done');
+        require(path.join(APP, 'lang.js')).set('en');      // (the language is the app's own state: back to the default)
         // while the sheet is open: the controller and the bar are not the page's
         const n0 = controls(st).length;
         ccu(st, 50, 0); ccu(st, 51, 0); ccu(st, 51, 1); ccu(st, 51, 0);
@@ -616,4 +617,55 @@ test('main: Einstellung Design wählt das Layout; im Ring spult der Finger über
     st.touchFn(2, R.cx, R.cy + R.r);
     st.touchFn(3, R.cx, R.cy + R.r);
     assert.ok(st.logs.some((l) => l === 'control: seek (demo)'));
+}));
+
+test('main: Glow auf dem nativen Renderer - Wolken und Cover-Fronten im Bild, Bildrate 30 begrenzt; ohne Pixmaps oder aus nichts', () => withTimers(async () => {
+    const { OP } = kit('record');
+    const fpsSent = [];
+    const gpu = { native: true, pixmaps: true, fps: (n) => fpsSent.push(n) };
+    const st = fakeCtx({ full: true, glow: 'lively', glowFps: '30', gpu });
+    await impl.start(st.ctx);
+    let cv = null;
+    for (let i = 0; i < 8; i++) { await wait(120); cv = await frame(st); }
+    const w = Array.from(cv.words());
+    assert.ok(w.indexOf(OP.TRIS) >= 0, 'the clouds');
+    assert.ok(w.indexOf(7106) >= 0, 'the cover front over them');
+    assert.deepStrictEqual(fpsSent, [30]);
+    assert.ok(st.logs.some((l) => /^glow fronts: \d+x\d+/.test(l)));
+    // a frame later: the clouds moved (the page animates)
+    await wait(60);
+    const w2 = Array.from((await frame(st)).words());
+    assert.notDeepStrictEqual(w2, w);
+    // a renderer without see-through pixmaps (upstream): no glow, no cap
+    const st2 = fakeCtx({ full: true, glow: 'calm', gpu: { native: false, pixmaps: false, fps: (n) => fpsSent.push(n) } });
+    await impl.start(st2.ctx);
+    for (let i = 0; i < 4; i++) { await wait(120); cv = await frame(st2); }
+    assert.strictEqual(Array.from(cv.words()).indexOf(OP.TRIS), -1);
+    // off
+    const st3 = fakeCtx({ full: true, glow: 'off', gpu: { native: true, pixmaps: true, fps: () => {} } });
+    await impl.start(st3.ctx);
+    for (let i = 0; i < 4; i++) { await wait(120); cv = await frame(st3); }
+    assert.strictEqual(Array.from(cv.words()).indexOf(OP.TRIS), -1);
+}));
+
+test('main: Sprache der HMI (HMIContext) - DEUTSCH macht Seite und Blatt deutsch, gemerkt für den nächsten Start', () => withTimers(async () => {
+    const lang = require(path.join(APP, 'lang.js'));
+    let handler = null;
+    const saved = {};
+    const signals = { hasNative: () => true, watch: (iface, inst, h) => { if (/hmicontext/.test(iface)) handler = h; return Promise.resolve({ error: null }); } };
+    const st = fakeCtx({ full: true, demo: 'on', signals });
+    st.ctx.settings.set = (k, v) => { saved[k] = v; };
+    try {
+        await impl.start(st.ctx);
+        assert.ok(handler && handler.currentDisplayLanguage, 'watched');
+        assert.strictEqual(lang.get(), 'en');
+        handler.currentDisplayLanguage('DEUTSCH');
+        assert.strictEqual(lang.get(), 'de');
+        assert.strictEqual(saved.hmiLang, 'de');
+        assert.ok(st.logs.some((l) => l === 'HMI language: "DEUTSCH" -> de'));
+        handler.currentDisplayLanguage(3);           // (a number: kept as it is)
+        assert.strictEqual(lang.get(), 'de');
+        handler.currentDisplayLanguage('US_ENGLISCH');
+        assert.strictEqual(lang.get(), 'en');
+    } finally { lang.set('en'); }
 }));

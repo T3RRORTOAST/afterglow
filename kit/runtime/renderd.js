@@ -19,7 +19,8 @@
  * Pixel images (record.js setImage, op 18): upstream uploads them as IMAGE (message 9). In mgu-render/1
  * they go up as pixmaps (X_PIXMAP, format 2 = RGBA shown opaque, linear filter, then X_PIXELS in row
  * bands well below the 24 MiB message cap) when X_READY offers pixmaps (caps 8), and op 18 is rewritten
- * into the native form (x y w h r id) as the frame is sent. opts.pixmaps: the app needs pixel images on
+ * into the native form (x y w h r id) as the frame is sent. setImage(..., { premul: true }): format 1 (premultiplied,
+ * see-through) instead. opts.pixmaps: the app needs pixel images on
  * this connection - a renderer that speaks mgu-render/1 but offers no pixmaps is left again at once and
  * the connection comes back in the upstream dialect (as for an app that connects without opts.native).
  * (now-playing patch, kit/PATCHES-np.md)
@@ -42,7 +43,8 @@ const CLAIM = 9, TOUCH = 105, CLOSED = 106;
 const X = { MODE: 0x4d520001, GRAB: 0x4d520002, PIXMAP: 0x4d520003, PIXELS: 0x4d520004, READY: 0x4d520101, STATE: 0x4d520102, CCU: 0x4d520103 };
 const X_MODE_LAYER = 1;
 const CAP_PIXMAP = 8;
-const PIX_RGBA_OPAQUE = 2, FILTER_LINEAR = 1;
+const PIX_RGBA_PREMUL = 1, PIX_RGBA_OPAQUE = 2, FILTER_LINEAR = 1;
+const M_FPS = 12;                         // IterioDev / mgu-render: at most n frames a second (0 = no cap)
 const PIXMAP_SIDE = 2048;                // X_READY's largest pixmap side when it does not say
 const PIXELS_BYTES = 4 << 20;            // pixel bytes per X_PIXELS message (the renderer ends a connection at 24 MiB)
 
@@ -269,6 +271,7 @@ class RenderClient extends EventEmitter {
                 if (this.placement) this._sendPlace();
                 if (this.visible) this._write(this._u32msg(M.SHOW, [1]));
                 if (this.native && this.grabbing) this._sendGrab(1);
+                if (this.native && this.fpsCap) this._write(this._u32msg(M_FPS, [this.fpsCap]));
             } else if (this.native && type === X.STATE && p.length >= 12) {
                 const on = !!p.readUInt32LE(4), front = !!p.readUInt32LE(8);
                 if (on !== this.onScreen) this.log.info('renderd: ' + (on ? 'on screen' : 'not on screen') + (front ? '' : ' (not in front)'));
@@ -379,10 +382,10 @@ class RenderClient extends EventEmitter {
             if (!this.pixWarned) { this.pixWarned = true; this.log.warn('renderd: pixel image ' + id + ' (' + w + 'x' + h + ') does not fit a pixmap (side up to ' + side + ')'); }
             return;
         }
-        const def = this.sent.pixmap.get(id);
-        if (!def || def.w !== w || def.h !== h) {
-            this._write(this._u32msg(X.PIXMAP, [id, w, h, PIX_RGBA_OPAQUE, FILTER_LINEAR]));
-            this.sent.pixmap.set(id, { w, h });
+        const def = this.sent.pixmap.get(id), fmt = im.premul ? PIX_RGBA_PREMUL : PIX_RGBA_OPAQUE;
+        if (!def || def.w !== w || def.h !== h || def.fmt !== fmt) {
+            this._write(this._u32msg(X.PIXMAP, [id, w, h, fmt, FILTER_LINEAR]));
+            this.sent.pixmap.set(id, { w, h, fmt });
         }
         const row = w * 4, rows = Math.max(1, Math.min(h, Math.floor(PIXELS_BYTES / row)));
         const src = Buffer.from(im.data.buffer, im.data.byteOffset, w * h * 4);
@@ -408,6 +411,17 @@ class RenderClient extends EventEmitter {
     }
     dropLayer(id) {
         if (this.sent.layer.delete(id) && this.ready) this._write(this._u32msg(M.DROP_LAYER, [id]));
+    }
+
+    /**
+     * At most n frames a second from the renderer (its ticks come at that rate; 0 = no cap). Kept and sent again
+     * after a reconnect. Only to a renderer that knows the message (mgu-render/1). (now-playing patch)
+     */
+    fps(n) {
+        n = Math.max(0, Math.min(1000, n | 0));
+        if (n === this.fpsCap) return;
+        this.fpsCap = n;
+        if (this.ready && this.native) this._write(this._u32msg(M_FPS, [n]));
     }
 
     /** Send a recorded frame (record.js Recorder). Returns false if not connected. */
