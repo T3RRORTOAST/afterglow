@@ -1,0 +1,165 @@
+'use strict';
+const { test, assert, app } = require('./h');
+const { Media, IFACE, INSTANCE } = app('media');
+const clock = () => { let t = 1000; return { now: () => t, add: (ms) => { t += ms; } }; };
+const meta = (title, artist, trackId) => ({ firstLineText: artist, firstLineType: 1, secondLineText: title, secondLineType: 3, trackId });
+test('media: Lied, Fortrechnen, Deckel bei total', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onMeta(meta('T', 'A', 1));
+    md.onProgress({ elapsed: 10, total: 11, hasProgress: true });
+    c.add(800);
+    let s = md.state();
+    assert.ok(s.hasTrack && s.title === 'T' && s.elapsedMs === 10800 && !s.paused);
+    c.add(5000); md.onProgress({ elapsed: 11, total: 11 }); c.add(1000);
+    assert.strictEqual(md.state().elapsedMs, 11000);
+});
+test('media: Pause nach 2 s Stillstand', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onMeta(meta('T', 'A', 1));
+    md.onProgress({ elapsed: 50, total: 200 });
+    c.add(1000); md.onProgress({ elapsed: 50, total: 200 });
+    c.add(1500); md.onProgress({ elapsed: 50, total: 200 });
+    const s = md.state();
+    assert.ok(s.paused); assert.strictEqual(s.elapsedMs, 50000);
+});
+test('media: Cover gehört zum Lied, altes Cover 3 s beim Wechsel', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    const got = []; md.on('cover', (x) => got.push(x));
+    md.onMeta(meta('T1', 'A', 1));
+    md.onCover({ totalSize: 3, offset: 0, coverArt: [1, 2, 3], coverArtId: 5, trackId: 1, sink: 0 });
+    const id1 = md.state().coverId;
+    assert.ok(id1 && got.length === 1);
+    md.onMeta(meta('T2', 'A', 2));
+    assert.strictEqual(md.state().coverId, id1);
+    c.add(3100);
+    assert.strictEqual(md.state().coverId, null);
+});
+test('media: Fond-Senke wird ignoriert', () => {
+    const md = new Media({ now: () => 0 });
+    md.onMeta(meta('T', 'A', 1));
+    md.onCover({ totalSize: 3, offset: 0, coverArt: [1, 2, 3], coverArtId: 5, trackId: 1, sink: 1 });
+    assert.strictEqual(md.state().coverId, null);
+    assert.strictEqual(md.stats().rearIgnored, 1);
+});
+test('media: leere Metadaten erst nach 5 s', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onMeta(meta('T', 'A', 1));
+    md.onMeta(meta('', '', 0));
+    assert.ok(md.state().hasTrack);
+    c.add(5100); md.tick();
+    assert.ok(!md.state().hasTrack);
+});
+test('media: start mit fehlender Schnittstelle', async () => {
+    const md = new Media({ now: () => 0 });
+    await md.start({ watch: () => Promise.resolve({ error: 'someip native module not available' }) });
+    assert.strictEqual(md.state().iface, 'missing');
+});
+test('media: Log ohne Inhalte', () => {
+    const lines = []; const log = { info: (s) => lines.push(s), warn: (s) => lines.push(s), error: (s) => lines.push(String(s)) };
+    const md = new Media({ now: () => 0, log });
+    md.onMeta(meta('GeheimTitel', 'GeheimArtist', 1));
+    assert.ok(!lines.join('\n').match(/Geheim/));
+});
+
+// ---- additional cases ----
+test('media: Grundzustand entspricht dem Vertrag', () => {
+    const md = new Media({ now: () => 0 });
+    assert.deepStrictEqual(md.state(), {
+        source: 'none', iface: 'unknown', hasTrack: false, title: '', artist: '', album: '', trackKey: '',
+        elapsedMs: null, totalMs: null, paused: false, coverId: null,
+    });
+});
+test('media: start ruft watch mit IFACE/HMI_CID und den drei Feldern', async () => {
+    const md = new Media({ now: () => 0 });
+    let args = null;
+    const changes = []; md.on('change', () => changes.push(1));
+    await md.start({ watch: function () { args = Array.prototype.slice.call(arguments); return Promise.resolve({ available: false, error: null }); } });
+    assert.strictEqual(IFACE, 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState');
+    assert.strictEqual(INSTANCE, 'HMI_CID');
+    assert.strictEqual(args[0], IFACE); assert.strictEqual(args[1], 'HMI_CID');
+    assert.deepStrictEqual(Object.keys(args[2]).sort(), ['coverArt', 'playerMetadata', 'trackProgress']);
+    const s = md.state();
+    assert.strictEqual(s.iface, 'ok'); assert.strictEqual(s.source, 'live');
+    assert.ok(changes.length >= 1);
+    // handlers feed the model
+    args[2].playerMetadata(meta('X', 'Y', 3));
+    assert.strictEqual(md.state().title, 'X');
+});
+test('media: start mit werfendem watch', async () => {
+    const md = new Media({ now: () => 0 });
+    await md.start({ watch: () => Promise.reject(new Error('boom')) });
+    assert.strictEqual(md.state().iface, 'missing');
+});
+test('media: Liedwechsel setzt Position und Pause zurück, trackKey wechselt', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onMeta(meta('T1', 'A', 1));
+    const k1 = md.state().trackKey;
+    md.onProgress({ elapsed: 50, total: 200 });
+    c.add(2500);
+    assert.ok(md.state().paused);
+    md.onMeta(meta('T1', 'A', 1)); // same song again: nothing changes
+    assert.strictEqual(md.state().trackKey, k1);
+    md.onMeta(meta('T2', 'A', 2));
+    const s = md.state();
+    assert.ok(s.trackKey && s.trackKey !== k1);
+    assert.strictEqual(s.elapsedMs, null); assert.strictEqual(s.totalMs, null); assert.ok(!s.paused);
+});
+test('media: Cover eines anderen Lieds wird nicht angezeigt, none löscht', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onMeta(meta('T1', 'A', 1));
+    md.onCover({ totalSize: 3, offset: 0, coverArt: [1, 2, 3], coverArtId: 5, trackId: 99, sink: 0 });
+    assert.strictEqual(md.state().coverId, null);
+    md.onCover({ totalSize: 3, offset: 0, coverArt: [4, 5, 6], coverArtId: 6, trackId: 1, sink: 'FRONT' });
+    const id = md.state().coverId;
+    assert.ok(id);
+    assert.ok(md.cover(id).equals(Buffer.from([4, 5, 6])));
+    md.onCover({ totalSize: 0, offset: 0, coverArt: [], coverArtId: 0, trackId: 1, sink: 0 });
+    assert.strictEqual(md.state().coverId, null);
+});
+test('media: nur die letzten 2 Covers bleiben gespeichert', () => {
+    const md = new Media({ now: () => 0 });
+    md.onMeta(meta('T1', 'A', 1));
+    const ids = [1, 2, 3].map((n) => {
+        md.onCover({ totalSize: 1, offset: 0, coverArt: [n], coverArtId: n, trackId: 1, sink: 0 });
+        return md.state().coverId;
+    });
+    assert.strictEqual(md.cover(ids[0]), null);
+    assert.ok(md.cover(ids[1]) && md.cover(ids[2]));
+    assert.strictEqual(md.cover('nope'), null);
+});
+test('media: zu großes Cover wird gezählt, nicht angezeigt', () => {
+    const md = new Media({ now: () => 0 });
+    md.onMeta(meta('T1', 'A', 1));
+    md.onCover({ totalSize: 3 * 1024 * 1024, offset: 0, coverArt: [1], coverArtId: 7, trackId: 1, sink: 0 });
+    assert.strictEqual(md.state().coverId, null);
+    assert.strictEqual(md.stats().tooBig, 1);
+});
+test('media: tick sendet change bei Pause, nicht für reines Fortrechnen', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onMeta(meta('T', 'A', 1));
+    md.onProgress({ elapsed: 50, total: 200 });
+    let n = 0; md.on('change', () => n++);
+    c.add(500); md.tick();
+    assert.strictEqual(n, 0);
+    c.add(2000); md.tick();
+    assert.strictEqual(n, 1);
+    md.tick();
+    assert.strictEqual(n, 1);
+});
+test('media: hasProgress false ergibt keine Position', () => {
+    const md = new Media({ now: () => 0 });
+    md.onMeta(meta('T', 'A', 1));
+    md.onProgress({ elapsed: 5, total: 100, hasProgress: false });
+    const s = md.state();
+    assert.strictEqual(s.elapsedMs, null); assert.strictEqual(s.totalMs, null);
+});
+test('media: stats ohne Inhalte', () => {
+    const md = new Media({ now: () => 0 });
+    md.onMeta(meta('GeheimTitel', 'GeheimArtist', 1));
+    md.onProgress({ elapsed: 1, total: 100 });
+    md.onCover({ totalSize: 4, offset: 0, coverArt: [0x89, 0x50, 0x4e, 0x47], coverArtId: 5, trackId: 1, sink: 0 });
+    const st = md.stats();
+    assert.strictEqual(st.meta, 1); assert.strictEqual(st.progress, 1); assert.strictEqual(st.chunks, 1); assert.strictEqual(st.covers, 1);
+    assert.deepStrictEqual(st.lastCover, { bytes: 4, head: '89504e47' });
+    assert.ok(!JSON.stringify(st).match(/Geheim/));
+});
