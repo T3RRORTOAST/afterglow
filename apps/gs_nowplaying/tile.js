@@ -1,0 +1,167 @@
+'use strict';
+/**
+ * tile.js - the home-screen tile "Glas" (big widget picture) and the small widget's text cells.
+ *
+ * geom(sw)  -> scene layout L (contract in the plan): cover.js builds the opaque background scene
+ *             from it (blurred cover, shade, shadow, sharp cover); draw() puts text and bar on top.
+ * draw(rec, L, model, imgId) records one frame into a kit Recorder.
+ * cells(model, big) -> the widget layout's own cells (ASCII only), empty on the big tile.
+ *
+ * Two layouts: 'side' for landscape tiles (the default 384x256: cover left, text right, bar across
+ * the bottom) and 'stack' for portrait/square ones (as the mockup: cover top centre, text and bar
+ * below). Everything stays inside the safe frame of app.json startWidget.safe.
+ */
+const { fmtTime, asciiFold, fit, clamp } = require('./fmt');
+
+const WHITE = '#ffffff';
+const DIM = [255, 255, 255, 184];      // .72
+const TIMES = [255, 255, 255, 153];    // .6
+const TRACK = [255, 255, 255, 56];     // .22
+const FILL_PAUSED = [255, 255, 255, 140]; // .55
+const BG = '#101217';
+const PLACEHOLDER = '#262a33';
+const NOTE = '#3a404c';
+const CAP = 0.7;                       // cap height of the Ubuntu fonts, share of the size
+
+function geom(sw) {
+    sw = sw || {};
+    const size = sw.size || [384, 256], k = sw.scale || 1, safe = sw.safe || [0.07, 0.14];
+    const w = Math.round(size[0] * k), h = Math.round(size[1] * k);
+    const x0 = Math.round(w * safe[0]), y0 = Math.round(h * safe[1]);
+    const x1 = w - x0, y1 = h - Math.round(h * 0.06);
+    const cw = x1 - x0, ch = y1 - y0;
+    const mode = h / w >= 0.9 ? 'stack' : 'side';
+    const L = {
+        key: 'tile-' + mode + '-' + w + 'x' + h, mode, w, h, k,
+        bright: 0.55, sat: 1.5, vignette: 0, bottomShade: 0.45,
+        cover: null,
+        shadow: { dy: 7 * k, blur: 17 * k, alpha: 0.55 },
+        x0, y0, x1, y1,
+    };
+    // bar and times share one bottom band: times baseline just above y1, bar above the times
+    const timesSize = (mode === 'side' ? 11 : 10.5) * k;
+    const timesY = y1 - 2 * k;
+    const barH = 3 * k;
+    const barY = Math.round(timesY - timesSize * CAP - 7 * k - barH);
+    L.bar = { x: x0, y: barY, w: cw, h: barH };
+    L.times = { y: timesY, size: timesSize };
+
+    if (mode === 'side') {
+        const cs = ch - 30 * k;
+        L.cover = { x: x0, y: y0, size: cs, r: 8 * k };
+        const tx = x0 + cs + 15 * k;
+        L.text = {
+            x: tx, w: x1 - tx, align: 'left', lines: 2,
+            cy: y0 + cs / 2,                        // block centred on the cover
+            titleSize: 20 * k, artistSize: 15 * k,
+            lineH: Math.round(20 * k * 1.18), gap: 9 * k,
+        };
+    } else {
+        const cs = Math.round(Math.min(cw * 0.5, ch * 0.55));
+        L.cover = { x: Math.round((w - cs) / 2), y: y0, size: cs, r: 8 * k };
+        L.text = {
+            x: x0, w: cw, align: 'center', lines: 1,
+            top: y0 + cs + 18 * k,                  // cap top of the title
+            titleSize: 16 * k, artistSize: 12.5 * k,
+            lineH: Math.round(16 * k * 1.2), gap: 7 * k,
+        };
+    }
+    return L;
+}
+
+/** Split s into at most n lines of width maxW (word wrap); the last line ends with '…' if cut. */
+function wrap(measure, s, maxW, n) {
+    const str = String(s === null || s === undefined ? '' : s).replace(/\s+/g, ' ').trim();
+    if (n <= 1 || measure(str) <= maxW) return [fit(measure, str, maxW)];
+    const words = str.split(' ');
+    let line = '', i = 0;
+    while (i < words.length) {
+        const next = line ? line + ' ' + words[i] : words[i];
+        if (measure(next) > maxW) break;
+        line = next; i++;
+    }
+    if (!line) return [fit(measure, str, maxW)];           // first word alone is too wide
+    return [line].concat(wrap(measure, words.slice(i).join(' '), maxW, n - 1));
+}
+
+/** Neutral cover: rounded square with a quiet note symbol. */
+function placeholder(rec, c) {
+    rec.roundRect(c.x, c.y, c.size, c.size, c.r, PLACEHOLDER);
+    const s = c.size, cx = c.x + s / 2, cy = c.y + s / 2;
+    const hr = s * 0.085, hx = cx - s * 0.05, hy = cy + s * 0.13;
+    const sw = Math.max(2, s * 0.032), sx = hx + hr - sw, top = cy - s * 0.2;
+    rec.circle(hx, hy, hr, NOTE);
+    rec.fillRect(sx, top, sw, hy - top, NOTE);
+    rec.quad([[sx, top], [sx + s * 0.15, top + s * 0.07], [sx + s * 0.15, top + s * 0.07 + sw * 1.6], [sx, top + sw * 1.6]], NOTE);
+}
+
+function draw(rec, L, model, imgId) {
+    const m = model || {};
+    if (imgId) rec.image(imgId, 0, 0, L.w, L.h);
+    else {
+        rec.fillRect(0, 0, L.w, L.h, BG);
+        if (L.cover) placeholder(rec, L.cover);
+    }
+    const T = L.text, side = L.mode === 'side';
+    const ax = side ? T.x : T.x + T.w / 2;
+    const tOpt = { font: 'np_bold', literal: true, align: T.align };
+    const aOpt = { font: 'np_label', literal: true, align: T.align };
+
+    if (m.hasTrack) {
+        const title = m.title || m.artist || '', artist = m.title ? (m.artist || '') : '';
+        const lines = wrap((s) => rec.textWidth(s, T.titleSize, tOpt), title, T.w, T.lines);
+        const capT = T.titleSize * CAP, capA = T.artistSize * CAP;
+        const restH = artist ? T.gap + capA : 0;
+        const blockH = capT + (lines.length - 1) * T.lineH + restH;
+        let y = (side ? T.cy - blockH / 2 : T.top) + capT;
+        lines.forEach((ln, i) => rec.text(ln, ax, y + i * T.lineH, T.titleSize, WHITE, tOpt));
+        y += (lines.length - 1) * T.lineH;
+        if (artist) {
+            const a = fit((s) => rec.textWidth(s, T.artistSize, aOpt), artist, T.w);
+            rec.text(a, ax, y + T.gap + capA, T.artistSize, DIM, aOpt);
+        }
+    } else {
+        const msg = m.iface === 'missing' ? 'Keine Daten' : 'Keine Wiedergabe';
+        const o = { font: 'np_med', literal: true, align: 'center' };
+        let size = T.titleSize * 0.85;
+        if (rec.textWidth(msg, size, o) > T.w) size = T.artistSize;
+        const s = fit((x) => rec.textWidth(x, size, o), msg, T.w);
+        const cy = side ? T.cy : T.top + T.titleSize * CAP / 2;
+        rec.text(s, T.x + T.w / 2, cy + size * CAP / 2, size, DIM, o);
+    }
+
+    const total = m.totalMs;
+    if (typeof total === 'number' && total > 0) {
+        const B = L.bar, el = clamp(typeof m.elapsedMs === 'number' ? m.elapsedMs : 0, 0, total);
+        rec.roundRect(B.x, B.y, B.w, B.h, B.h / 2, TRACK);
+        const fw = B.w * el / total;
+        if (fw > 0.5) rec.roundRect(B.x, B.y, fw, B.h, Math.min(B.h / 2, fw / 2), m.paused ? FILL_PAUSED : WHITE);
+        const o = { font: 'np_med', literal: true };
+        rec.text(fmtTime(el), B.x, L.times.y, L.times.size, TIMES, o);
+        rec.text(fmtTime(total), B.x + B.w, L.times.y, L.times.size, TIMES, { font: 'np_med', literal: true, align: 'right' });
+    }
+}
+
+/** The widget layout's own cells. The small tile shows them; on the big one the picture says it all. */
+function cells(model, big) {
+    const m = model || {}, on = !big;
+    const has = !!m.hasTrack, total = m.totalMs;
+    const bar = has && typeof total === 'number' && total > 0;
+    const el = bar ? clamp(typeof m.elapsedMs === 'number' ? m.elapsedMs : 0, 0, total) : 0;
+    let title = '', artist = '';
+    if (has) {
+        title = asciiFold(m.title) || asciiFold(m.artist);
+        artist = asciiFold(m.title) ? asciiFold(m.artist) : '';
+    } else title = 'Keine Wiedergabe';
+    return {
+        Title: [on ? title : '', 'Text'],
+        TextRecordings: [on ? artist : '', 'Text'],
+        TextCam: [on && has ? asciiFold(m.album) : '', 'Text'],
+        ProgressbarVisible: [on && bar, 'Bool'],
+        Progress: [on && bar ? Math.round(clamp(el / total, 0, 1) * 100) : 0, 'Float'],
+        TimeElapsed: [on && bar ? fmtTime(el) : '', 'Text'],
+        TimeRemaining: [on && bar ? '-' + fmtTime(total - el) : '', 'Text'],
+    };
+}
+
+module.exports = { geom, draw, cells, wrap };
