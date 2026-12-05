@@ -9,7 +9,10 @@
  *
  * Two layouts: 'side' for landscape tiles (the default 384x256: cover left, text right, bar across
  * the bottom) and 'stack' for portrait/square ones (as the mockup: cover top centre, text and bar
- * below). Everything stays inside the safe frame of app.json startWidget.safe.
+ * below). Everything stays inside the safe frame of app.json startWidget.safe = [x, top, bottom]: on the G23
+ * (photo 2026-12-05) the HMI cuts about 5 % off each edge and lays its own dark shade over the top and the
+ * bottom of the big tile; content under it looked cut off, so the frame keeps clear of both. The scene
+ * has no bottom shade of its own any more.
  */
 const { fmtTime, asciiFold, fit, clamp } = require('./fmt');
 
@@ -22,39 +25,40 @@ const BG = '#101217';
 const PLACEHOLDER = '#262a33';
 const NOTE = '#3a404c';
 const CAP = 0.7;                       // cap height of the Ubuntu fonts, share of the size
+const SAFE = [0.09, 0.2, 0.16];        // x, top, bottom: clear of the HMI's cut edges and its top / bottom shade
 
 function geom(sw) {
     sw = sw || {};
-    const size = sw.size || [384, 256], k = sw.scale || 1, safe = sw.safe || [0.07, 0.14];
+    const size = sw.size || [384, 256], k = sw.scale || 1, safe = sw.safe || SAFE;
     const w = Math.round(size[0] * k), h = Math.round(size[1] * k);
     const x0 = Math.round(w * safe[0]), y0 = Math.round(h * safe[1]);
-    const x1 = w - x0, y1 = h - Math.round(h * 0.06);
+    const x1 = w - x0, y1 = h - Math.round(h * (safe[2] === undefined ? 0.06 : safe[2]));
     const cw = x1 - x0, ch = y1 - y0;
     const mode = h / w >= 0.9 ? 'stack' : 'side';
     const L = {
         key: 'tile-' + mode + '-' + w + 'x' + h, mode, w, h, k,
-        bright: 0.55, sat: 1.5, vignette: 0, bottomShade: 0.45,
+        bright: 0.55, sat: 1.5, vignette: 0, bottomShade: 0,
         cover: null,
         shadow: { dy: 7 * k, blur: 17 * k, alpha: 0.55 },
         x0, y0, x1, y1,
     };
     // bar and times share one bottom band: times baseline just above y1, bar above the times
-    const timesSize = (mode === 'side' ? 11 : 10.5) * k;
+    const timesSize = (mode === 'side' ? 10 : 10) * k;
     const timesY = y1 - 2 * k;
     const barH = 3 * k;
-    const barY = Math.round(timesY - timesSize * CAP - 7 * k - barH);
+    const barY = Math.round(timesY - timesSize * CAP - 6 * k - barH);
     L.bar = { x: x0, y: barY, w: cw, h: barH };
     L.times = { y: timesY, size: timesSize };
 
     if (mode === 'side') {
-        const cs = ch - 30 * k;
-        L.cover = { x: x0, y: y0, size: cs, r: 8 * k };
-        const tx = x0 + cs + 15 * k;
+        const cs = ch - 26 * k;
+        L.cover = { x: x0, y: y0, size: cs, r: 7 * k };
+        const tx = x0 + cs + 14 * k;
         L.text = {
             x: tx, w: x1 - tx, align: 'left', lines: 2,
             cy: y0 + cs / 2,                        // block centred on the cover
-            titleSize: 20 * k, artistSize: 15 * k,
-            lineH: Math.round(20 * k * 1.18), gap: 9 * k,
+            titleSize: 17 * k, artistSize: 13 * k,
+            lineH: Math.round(17 * k * 1.18), gap: 8 * k,
         };
     } else {
         const cs = Math.round(Math.min(cw * 0.5, ch * 0.55));

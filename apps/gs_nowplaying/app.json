@@ -2,7 +2,7 @@
   "id": "gs_nowplaying",
   "title": "Now Playing",
   "description": "Zeigt das laufende Lied (Bluetooth und alles, was die HMI als Medium führt): Startbildschirm-Kachel mit Cover und Zeitleiste, Vollbild mit unscharfem Cover-Hintergrund und Ruhemodus für Nachtfahrten. Nur Anzeige, keine Steuerung.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -50,10 +50,17 @@
       "_instances": "CarPlayManagerInst1",
       "projectedGuidanceActive": "rs",
       "projectedGuidanceMetadataAvailable": "rs"
+    },
+    "org.genivi.am.commandinterface.CommandControl": {
+      "_optional": "Wiedergabe/Pause: schaltet den Hauptlautsprecher stumm und wieder laut, wie ein Druck auf den Lautstärkeknopf (pausiert und startet Bluetooth/CarPlay); ohne: Pause über die Tasten des Players",
+      "_instances": "1",
+      "_methods": [
+        "setSinkMuteState"
+      ]
     }
   },
   "startWidget": {
-    "comment": "Glas-Kachel. Das Bild geht in BackgroundImage1; die HMI skaliert es auf die große Kachel und schneidet etwa 5 % jedes Rands ab. size folgt dem im G23 gemessenen Seitenverhältnis (offen).",
+    "comment": "Glas-Kachel. Das Bild geht in BackgroundImage1; die HMI skaliert es auf die große Kachel, schneidet etwa 5 % jedes Rands ab und legt oben und unten einen eigenen dunklen Schatten darüber (Foto G23, 2026-12-05). safe = [x, oben, unten]: der Inhalt bleibt außerhalb davon.",
     "name": "Now Playing",
     "layout": "LT_Table_OnlineApps_DriveRecorderWidget",
     "image": "BackgroundImage1",
@@ -63,8 +70,9 @@
       256
     ],
     "safe": [
-      0.07,
-      0.14
+      0.09,
+      0.2,
+      0.16
     ],
     "cells": {
       "Title": [

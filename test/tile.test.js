@@ -3,7 +3,8 @@ const { test, assert, app, kit, writePreview } = require('./h');
 const T = app('tile');
 const { Recorder, setImage, play } = kit('record');
 const { Canvas } = kit('canvas');
-const SW = { size: [384, 256], scale: 2, safe: [0.07, 0.14] };
+const SAFE = [0.09, 0.2, 0.16];
+const SW = { size: [384, 256], scale: 2, safe: SAFE };
 const model = { source: 'demo', iface: 'ok', hasTrack: true, title: 'Nachtfahrt über München – ein sehr langer Titel', artist: 'Die Glasbläser', album: 'Lichter', trackKey: '1', elapsedMs: 94000, totalMs: 243000, paused: false, coverId: 'x' };
 function fakeScene(L) { const d = new Uint8Array(L.w * L.h * 4); for (let i = 0; i < d.length; i += 4) { d[i] = 120; d[i + 1] = 40; d[i + 2] = 90; d[i + 3] = 255; } return d; }
 function render(L, m, withImg) {
@@ -15,7 +16,7 @@ const px = (cv, x, y) => Array.from(cv.d.slice((y * cv.w + x) * 4, (y * cv.w + x
 test('geom quer und hochkant', () => {
     const L = T.geom(SW);
     assert.strictEqual(L.mode, 'side'); assert.strictEqual(L.w, 768); assert.strictEqual(L.h, 512);
-    assert.ok(L.cover.x >= Math.round(768 * 0.07) && L.cover.y >= Math.round(512 * 0.14));
+    assert.ok(L.cover.x >= Math.round(768 * 0.09) && L.cover.y >= Math.round(512 * 0.2));
     assert.strictEqual(T.geom({ size: [300, 330], scale: 2, safe: [0.07, 0.14] }).mode, 'stack');
 });
 test('Leiste: gefüllter Teil weiß, Rest gedimmt', () => {
@@ -61,13 +62,17 @@ test('geom: Werte aus dem Vertrag (Szene, Cover, Schatten, Schlüssel)', () => {
     const L = T.geom(SW), k = 2;
     assert.strictEqual(L.key, 'tile-side-768x512');
     assert.strictEqual(L.bright, 0.55); assert.strictEqual(L.sat, 1.5);
-    assert.strictEqual(L.vignette, 0); assert.strictEqual(L.bottomShade, 0.45);
-    assert.strictEqual(L.cover.r, 8 * k);
+    assert.strictEqual(L.vignette, 0); assert.strictEqual(L.bottomShade, 0);   // no dark band of our own
+    assert.strictEqual(L.cover.r, 7 * k);
     assert.deepStrictEqual(L.shadow, { dy: 7 * k, blur: 17 * k, alpha: 0.55 });
-    // side: cover height = content frame height minus the bar area (30k), left in the frame
-    const x0 = Math.round(768 * 0.07), y0 = Math.round(512 * 0.14), y1 = 512 - Math.round(512 * 0.06);
+    // side: cover height = content frame height minus the bar area (26k), left in the frame; the frame keeps
+    // clear of the HMI's top and bottom shade (safe = [x, top, bottom])
+    const x0 = Math.round(768 * 0.09), y0 = Math.round(512 * 0.2), y1 = 512 - Math.round(512 * 0.16);
     assert.strictEqual(L.cover.x, x0); assert.strictEqual(L.cover.y, y0);
-    assert.strictEqual(L.cover.size, y1 - y0 - 30 * k);
+    assert.strictEqual(L.cover.size, y1 - y0 - 26 * k);
+    assert.ok(L.times.y <= y1 && L.bar.y + L.bar.h < L.times.y, 'bar and times inside the frame');
+    // the old frame without a bottom value still works (bottom 6 %)
+    assert.strictEqual(T.geom({ size: [384, 256], scale: 1, safe: [0.07, 0.14] }).y1, 256 - Math.round(256 * 0.06));
     // bar spans the full content width
     assert.strictEqual(L.bar.x, x0); assert.strictEqual(L.bar.w, 768 - 2 * x0); assert.strictEqual(L.bar.h, 3 * k);
     const S = T.geom(STACK);
@@ -77,8 +82,8 @@ test('geom: Werte aus dem Vertrag (Szene, Cover, Schatten, Schlüssel)', () => {
     assert.strictEqual(S.cover.size, Math.round(Math.min(cw * 0.5, ch * 0.55)));
     assert.ok(Math.abs(S.cover.x + S.cover.size / 2 - 300) <= 1);
     // scale defaults to 1
-    const one = T.geom({ size: [384, 256], safe: [0.07, 0.14] });
-    assert.strictEqual(one.w, 384); assert.strictEqual(one.h, 256); assert.strictEqual(one.cover.r, 8);
+    const one = T.geom({ size: [384, 256], safe: SAFE });
+    assert.strictEqual(one.w, 384); assert.strictEqual(one.h, 256); assert.strictEqual(one.cover.r, 7);
     // a very wide tile caps the cover at the content height, square stays stack
     assert.strictEqual(T.geom({ size: [300, 300], scale: 1, safe: [0.07, 0.14] }).mode, 'stack');
 });

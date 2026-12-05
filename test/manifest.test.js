@@ -15,10 +15,11 @@ test('app.json: Kennung, Bildschirme, Kachel', () => {
     assert.strictEqual(spec.startWidget.layout, 'LT_Table_OnlineApps_DriveRecorderWidget');
     assert.strictEqual(spec.startWidget.image, 'BackgroundImage1');
 });
-test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfaces; einzige Methoden: MediaPlayer-Tasten und Spulen', () => {
+test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfaces; einzige Methoden: MediaPlayer-Tasten, Spulen und Stummschalten (Pause)', () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
     const { TARGETS } = require(path.join(APP, 'probe.js'));
-    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU].concat(TARGETS.map((t) => t.iface)));
+    const { AM, AM_INSTANCE, AM_METHODS } = require(path.join(APP, 'players.js'));
+    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU].concat(TARGETS.map((t) => t.iface), [AM]));
     // what main.js reads, exactly as before
     assert.deepStrictEqual(Object.keys(spec.signals[CCU]).sort(), ['_optional', 'statusRotaryEncoderState']);
     assert.strictEqual(spec.signals[CCU].statusRotaryEncoderState, 'rs');
@@ -35,10 +36,12 @@ test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfa
         Object.keys(e).filter((k) => k.charAt(0) !== '_').forEach((k) => { fields[k] = e[k]; });
         assert.deepStrictEqual(fields, t.fields, t.iface);
     });
-    // the only methods: MediaPlayer's buttons and seek (players.js), no setter anywhere
+    // the only methods: MediaPlayer's buttons and seek, the audio manager's mute (pause, players.js); no setter anywhere
     const { MP, METHODS } = require(path.join(APP, 'players.js'));
     assert.deepStrictEqual(spec.signals[MP]._methods, METHODS);
     assert.deepStrictEqual(METHODS, ['sendButtonEvent', 'setTime']);
+    assert.deepStrictEqual(spec.signals[AM], Object.assign({ _optional: spec.signals[AM]._optional }, { _instances: AM_INSTANCE, _methods: AM_METHODS }));
+    assert.deepStrictEqual(AM_METHODS, ['setSinkMuteState']);
     // every interface: an object (never "*", which would grant every method and setter), optional, no setter
     Object.keys(spec.signals).forEach((i) => {
         const e = spec.signals[i];
@@ -46,7 +49,7 @@ test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfa
         assert.ok(typeof e._optional === 'string' && e._optional.length > 0, i + ': _optional (a unit without it still runs the app)');
         Object.keys(e).forEach((k) => {
             assert.ok(k !== '_broadcasts', i + ': ' + k + ' not allowed');
-            if (k === '_methods') { assert.strictEqual(i, MP, i + ': methods only on MediaPlayer'); return; }
+            if (k === '_methods') { assert.ok(i === MP || i === AM, i + ': methods only on MediaPlayer and the audio manager'); return; }
             if (k.charAt(0) === '_') { assert.ok(['_optional', '_instances'].indexOf(k) >= 0, i + ': unknown ' + k); return; }
             assert.ok(/^(r|s|rs)$/.test(e[k]), i + '.' + k + ': ' + e[k] + ' (only r / s)');
         });

@@ -329,6 +329,7 @@ function carSignals(answer) {
             watched.push(k); h[k] = handlers;
             return Promise.resolve({ available: true, proxy: { k } });
         },
+        proxy: (iface, inst) => Promise.resolve({ k: iface.split('.').pop() + '/' + inst }),     // the audio manager (pause)
         call: (p, method, params) => { calls.push([p.k, method, params]); return Promise.resolve({ EntError: answer || 'OK' }); },
     };
     const signals = new Proxy(base, {
@@ -365,17 +366,17 @@ test('main: echte Quelle - HmiMediaState allein nicht steuerbar, Bluetooth (Medi
     target(cv, 'play').run();                              // playing: pause
     ccu(st, 5); ccu(st, 5, 1); ccu(st, 5, 0);              // the ring comes up on play; the press presses it (shown paused now: play)
     await wait(50);
+    // next: the source's button; pause / resume: the main sink muted / unmuted, as the volume knob (G23: the buttons did nothing)
     assert.deepStrictEqual(car.calls, [
         ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'ITEM_NEXT', action: 'PRESS' }],
         ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'ITEM_NEXT', action: 'RELEASE' }],
-        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'PAUSE', action: 'PRESS' }],
-        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'PAUSE', action: 'RELEASE' }],
-        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'PLAY', action: 'PRESS' }],
-        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'PLAY', action: 'RELEASE' }],
+        ['CommandControl/1', 'setSinkMuteState', { sinkID: 1, muteState: 'MS_MUTED' }],
+        ['CommandControl/1', 'setSinkMuteState', { sinkID: 1, muteState: 'MS_UNMUTED' }],
     ]);
     assert.ok(controls(st).indexOf('control: next -> ITEM_NEXT OK') >= 0, controls(st).join(' | '));
-    // subscribed, and the two methods: nothing else, no field written
-    assert.deepStrictEqual(Array.from(new Set(car.used)).sort(), ['call', 'hasNative', 'watch']);
+    assert.ok(controls(st).indexOf('control: play -> MUTE OK') >= 0 && controls(st).indexOf('control: play -> UNMUTE OK') >= 0, controls(st).join(' | '));
+    // subscribed, a proxy for the audio manager, and the methods: nothing else, no field written
+    assert.deepStrictEqual(Array.from(new Set(car.used)).sort(), ['call', 'hasNative', 'proxy', 'watch']);
     assert.ok(!st.logs.some((l) => /Lied Y|Interpret X/.test(l)), 'no titles in the log');
 }));
 
@@ -390,8 +391,12 @@ test('main: Tasten - Fehler der Quelle wird geloggt, Pause springt zurück', () 
     const cv = await frame(st);
     target(cv, 'play').run();
     await wait(50);
-    assert.ok(controls(st).indexOf('control: play -> PAUSE NOT_SUPPORTED') >= 0, controls(st).join(' | '));
-    assert.strictEqual(car.calls.length, 1, 'no RELEASE after a refused PRESS');
+    assert.ok(controls(st).indexOf('control: play -> MUTE NOT_SUPPORTED') >= 0, controls(st).join(' | '));
+    assert.strictEqual(car.calls.length, 1);
+    target(cv, 'next').run();
+    await wait(50);
+    assert.ok(controls(st).indexOf('control: next -> ITEM_NEXT NOT_SUPPORTED') >= 0, controls(st).join(' | '));
+    assert.strictEqual(car.calls.length, 2, 'no RELEASE after a refused PRESS');
 }));
 
 test('main: Diagnose im Auto - Probe erst mit der Diagnose, nur watch, Datei ohne Titel', () => withTimers(async () => {
@@ -426,7 +431,7 @@ test('main: Diagnose im Auto - Probe erst mit der Diagnose, nur watch, Datei ohn
     assert.ok(!/Lied Y|Interpret X/.test(txt + json), 'no titles in the report file');
     assert.ok(JSON.parse(json).probe, 'probe brief in the json');
     assert.ok(JSON.parse(json).probe.status.some((r) => r.instance === 'ExternalDeviceBtA' && r.updates > 0), 'fed MediaPlayer values reach the probe');
-    assert.deepStrictEqual(used.filter((k) => k !== 'hasNative' && k !== 'watch'), []);
+    assert.deepStrictEqual(used.filter((k) => k !== 'hasNative' && k !== 'watch' && k !== 'proxy'), []);
     assert.ok(!st.logs.some((l) => /Lied Y|Interpret X/.test(l)), 'no titles in the log');
 }));
 
@@ -538,5 +543,5 @@ test('main: Zeitleiste im Ruhemodus nur wecken; HmiMediaState allein nicht spulb
     await wait(50);
     assert.deepStrictEqual(car.calls, [['MediaPlayer/ExternalDeviceBtA', 'setTime', { newTimeElapsed: 50000 }]]);
     assert.strictEqual(await smallCell(st, 'Progress'), 50, 'the new position shows at once');
-    assert.deepStrictEqual(Array.from(new Set(car.used)).sort(), ['call', 'hasNative', 'watch']);
+    assert.deepStrictEqual(Array.from(new Set(car.used)).sort(), ['call', 'hasNative', 'proxy', 'watch']);
 }));

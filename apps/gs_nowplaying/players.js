@@ -10,10 +10,18 @@
  *                           timeAt, state, playing, coverFile } or null (no source with a title)
  *   pl.button('ITEM_NEXT')  sendButtonEvent PRESS then RELEASE on that source -> Promise<'OK' | error name>
  *   pl.seek(ms)          setTime -> Promise<'OK' | error name>
+ *   pl.pause(true|false) pause / resume -> Promise<'OK' | error name> (see below)
  *   events: 'change' (a source's values), 'cover' ({ tkey, bytes, instance }: the cover file was read)
  *   pl.onRaw = fn(instance, field, value): every raw value (the diagnosis' probe compares the sources with it)
  *
- * Writes nothing but these two methods (app.json "_methods"): no field setter. The cover file is read
+ * Pause and resume: on the G23 (2026-12-05, Spotify over Bluetooth) sendButtonEvent PAUSE / PLAY / STOP were
+ * answered OK and did nothing (as arefahmad/idrive7-apps found for CarPlay); ITEM_NEXT / ITEM_PREV and setTime
+ * work. What pauses the phone is what a press on the car's volume knob does: the GENIVI audio manager mutes the
+ * main sink (CommandControl.setSinkMuteState, sink 1, as marilykinson-glitch/bmw-voice does) - the source went
+ * to PLAYER_STATE_PAUSE within 1.4 s and Spotify paused; unmuting played on. So pause = mute, resume = unmute
+ * (and, if the sink was not muted - paused on the phone - a PLAY press). Without the audio manager: the buttons.
+ *
+ * Writes nothing but these methods (app.json "_methods"): no field setter. The cover file is read
  * (at most MAX_COVER_BYTES) only for the shown source. The log holds instance names, sizes, error codes and
  * the cover's folder - never titles, artists or file names.
  */
@@ -26,6 +34,12 @@ const MP = 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer';
 const INSTANCES = ['ExternalDeviceBtA', 'ExternalDeviceBtB', 'CarPlayMedia', 'AndroidAutoProjected', 'ExternalDeviceUsbFrontA'];
 const FIELDS = ['currentItemMetadata', 'currentItemTime', 'playerState'];
 const METHODS = ['sendButtonEvent', 'setTime'];
+// the GENIVI audio manager: mute / unmute the main sink (= pause / resume, as the volume knob)
+const AM = 'org.genivi.am.commandinterface.CommandControl';
+const AM_INSTANCE = '1';
+const AM_METHODS = ['setSinkMuteState'];
+const MAIN_SINK = 1;
+const RETRY_MS = 600;            // a proxy built moments ago: its service may not be there yet
 const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const COVER_RETRY_MS = 1500;     // a cover file named before it is written: tried once more
 const CALL_MS = 3000;
@@ -100,11 +114,11 @@ function parseState(v) {
     return 'unknown';
 }
 const isPlaying = (s) => s === 'play' || s === 'ffwd' || s === 'fbwd';
-/** The verdict of a method call: 'OK' or the EntError's name. */
+/** The verdict of a method call: 'OK' or the EntError's (amError's) name. */
 function verdict(r) {
     if (r === undefined || r === null) return 'OK';
     if (typeof r === 'number') return r === 0 ? 'OK' : 'ERROR_' + r;
-    if (typeof r === 'string') return r;
+    if (typeof r === 'string') return r === 'E_OK' ? 'OK' : r;
     if (typeof r === 'object') {
         const v = r.EntError !== undefined ? r.EntError : r[Object.keys(r)[0]];
         if (v === undefined) return 'OK';
@@ -132,6 +146,8 @@ class Players extends EventEmitter {
         this.lastCoverError = null;   // { code, dir }
         this.lastCall = null;   // { what, verdict, at }
         this.queue = Promise.resolve();   // calls one after the other (a PRESS is never split from its RELEASE)
+        this.am = null;         // the audio manager's proxy, or null (then pause / resume use the buttons)
+        this.amError = '';
     }
 
     async start() {
@@ -151,6 +167,10 @@ class Players extends EventEmitter {
         }
         const ok = this.instances.filter((i) => !this.st[i].error).length;
         this.log.info('mediaplayer: ' + ok + ' von ' + this.instances.length + ' Quellen abonniert');
+        if (this.signals && typeof this.signals.proxy === 'function') {
+            try { this.am = await this.signals.proxy(AM, AM_INSTANCE); } catch (e) { this.amError = errName(e && e.message ? e.message.slice(0, 60) : e); }
+        } else this.amError = 'kein proxy()';
+        this.log.info('audiomanager: ' + (this.am ? 'bereit (Pause = stumm)' : 'nicht da (' + this.amError + '), Pause über Tasten'));
     }
 
     stop() {
@@ -250,10 +270,10 @@ class Players extends EventEmitter {
         return p;
     }
 
-    async _callNow(what, method, params) {
+    async _callNow(what, method, params, viaAm) {
         const inst = this.current();
         const s = inst ? this.st[inst] : null;
-        const proxy = s && s.sub && s.sub.proxy;
+        const proxy = viaAm ? this.am : s && s.sub && s.sub.proxy;
         this.counts.calls++;
         let v;
         if (!inst) v = 'KEINE_QUELLE';
@@ -262,7 +282,13 @@ class Players extends EventEmitter {
             try {
                 v = 'OK';
                 for (const p of params) {
-                    v = verdict(await this.signals.call(proxy, method, p, CALL_MS));
+                    let r;
+                    try { r = await this.signals.call(proxy, method, p, CALL_MS); } catch (e) {
+                        if (!/unavailable/i.test(String(e && e.message || e))) throw e;
+                        await new Promise((ok) => setTimeout(ok, RETRY_MS));      // (once: the service just came up)
+                        r = await this.signals.call(proxy, method, p, CALL_MS);
+                    }
+                    v = verdict(r);
                     if (v !== 'OK') break;
                 }
             } catch (e) {
@@ -283,6 +309,23 @@ class Players extends EventEmitter {
         return this._call('SEEK', 'setTime', [{ newTimeElapsed: Math.max(0, Math.round(toMs)) }]);
     }
 
+    /**
+     * Pause (true) or resume (false) the shown source: mute / unmute the main sink, as the volume knob. Resuming
+     * a sink that was not muted (E_NO_CHANGE: paused on the phone) presses PLAY as well. No audio manager: the
+     * PAUSE / PLAY buttons. -> Promise<'OK' | error name>
+     */
+    pause(on) {
+        if (!this.am) return this.button(on ? 'PAUSE' : 'PLAY');
+        const what = on ? 'MUTE' : 'UNMUTE';
+        const play = [{ button: 'PLAY', action: 'PRESS' }, { button: 'PLAY', action: 'RELEASE' }];
+        // (the PLAY press inside the same turn of the queue: never queued behind itself)
+        const run = () => this._callNow(what, 'setSinkMuteState', [{ sinkID: MAIN_SINK, muteState: on ? 'MS_MUTED' : 'MS_UNMUTED' }], true)
+            .then((v) => (!on && v === 'E_NO_CHANGE' ? this._callNow('PLAY', 'sendButtonEvent', play) : v));
+        const p = this.queue.then(run, run);
+        this.queue = p.catch(() => {});
+        return p;
+    }
+
     /** For the diagnosis: per source, states only (no titles). */
     stats() {
         return {
@@ -292,10 +335,10 @@ class Players extends EventEmitter {
                 return { instance: i, error: s.error, available: !!(s.sub && s.sub.available), state: s.state,
                     hasTitle: !!(s.meta && s.meta.title), hasCover: !!(s.meta && s.meta.coverFile), hasTime: !!(s.time && s.time.totalMs), lastAt: s.lastAt };
             }),
-            counts: Object.assign({}, this.counts),
+            counts: Object.assign({}, this.counts), audioManager: this.am ? 'bereit' : 'nicht da (' + (this.amError || '–') + ')',
             lastCover: this.lastCover, lastCoverError: this.lastCoverError, lastCall: this.lastCall,
         };
     }
 }
 
-module.exports = { Players, MP, INSTANCES, FIELDS, METHODS, parseItems, parseTime, parseState, verdict };
+module.exports = { Players, MP, INSTANCES, FIELDS, METHODS, AM, AM_INSTANCE, AM_METHODS, parseItems, parseTime, parseState, verdict };

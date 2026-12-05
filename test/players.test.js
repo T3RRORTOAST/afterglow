@@ -1,6 +1,6 @@
 'use strict';
 const { test, assert, app } = require('./h');
-const { Players, MP, INSTANCES, parseItems, parseTime, parseState, verdict } = app('players');
+const { Players, MP, AM, INSTANCES, parseItems, parseTime, parseState, verdict } = app('players');
 
 const items = (title, artist, extra) => [
     { key: 'ITEM_ID', value: { numeric: 7 } },
@@ -38,6 +38,8 @@ test('players: Metadaten, Zeit und Zustand lesen (Namen oder Zahlen)', () => {
     assert.strictEqual(verdict({ EntError: 'NOT_SUPPORTED' }), 'NOT_SUPPORTED');
     assert.strictEqual(verdict(undefined), 'OK');
     assert.strictEqual(verdict(3), 'ERROR_3');
+    assert.strictEqual(verdict({ amError: 'E_OK' }), 'OK');
+    assert.strictEqual(verdict({ amError: 'E_NO_CHANGE' }), 'E_NO_CHANGE');
 });
 
 test('players: die spielende Quelle wird gezeigt, sonst die zuletzt gespielte', () => {
@@ -125,10 +127,61 @@ test('players: Tasten als PRESS und RELEASE, Spulen mit setTime, an die gezeigte
     assert.strictEqual(st.lastCall.verdict, 'timeout');
 });
 
-test('players.js: nur sendButtonEvent und setTime, kein Setter, kein Schreiben', () => {
+test('players: Pause = Hauptlautsprecher stumm, weiter = laut (wie der Lautstärkeknopf); nicht stumm -> PLAY', async () => {
+    const sent = [];
+    let answer = () => ({ amError: 'E_OK' }), unavailable = 0;
+    const signals = {
+        watch: (iface, inst) => Promise.resolve({ available: true, proxy: { inst } }),
+        proxy: (iface, inst) => Promise.resolve({ inst: iface === AM ? 'AM/' + inst : inst }),
+        call: (p, method, params) => {
+            if (p.inst === 'AM/1' && unavailable > 0) { unavailable--; return Promise.reject(new Error('Service unavailable for call setSinkMuteState()')); }
+            sent.push([p.inst, method, params]);
+            return Promise.resolve(p.inst === 'AM/1' ? answer() : { EntError: 'OK' });
+        },
+    };
+    const pl = new Players({ signals, fs: fakeFs({}) });
+    await pl.start();
+    assert.strictEqual(pl.stats().audioManager, 'bereit');
+    pl._put('ExternalDeviceBtA', 'currentItemMetadata', items('S', 'A'));
+    pl._put('ExternalDeviceBtA', 'playerState', 'PLAYER_STATE_PLAY');
+    unavailable = 1;                                                      // just built: the service comes a moment later
+    assert.strictEqual(await pl.pause(true), 'OK');
+    assert.strictEqual(pl.lastCall.what, 'MUTE');
+    assert.strictEqual(await pl.pause(false), 'OK');
+    answer = () => ({ amError: 'E_NO_CHANGE' });                          // paused on the phone: the sink was not muted
+    assert.strictEqual(await pl.pause(false), 'OK');
+    assert.strictEqual(pl.lastCall.what, 'PLAY');
+    assert.deepStrictEqual(sent, [
+        ['AM/1', 'setSinkMuteState', { sinkID: 1, muteState: 'MS_MUTED' }],
+        ['AM/1', 'setSinkMuteState', { sinkID: 1, muteState: 'MS_UNMUTED' }],
+        ['AM/1', 'setSinkMuteState', { sinkID: 1, muteState: 'MS_UNMUTED' }],
+        ['ExternalDeviceBtA', 'sendButtonEvent', { button: 'PLAY', action: 'PRESS' }],
+        ['ExternalDeviceBtA', 'sendButtonEvent', { button: 'PLAY', action: 'RELEASE' }],
+    ]);
+    // a call queued behind pause() still runs (no deadlock in the queue)
+    assert.strictEqual(await Promise.race([pl.button('ITEM_NEXT'), new Promise((r) => setTimeout(() => r('HÄNGT'), 500))]), 'OK');
+});
+
+test('players: ohne Audio-Manager Pause und Weiter über die Tasten', async () => {
+    const sent = [];
+    const signals = {
+        watch: (iface, inst) => Promise.resolve({ available: true, proxy: { inst } }),
+        call: (p, method, params) => { sent.push([p.inst, method, params.button + ' ' + params.action]); return Promise.resolve({ EntError: 'OK' }); },
+    };
+    const pl = new Players({ signals, fs: fakeFs({}) });
+    await pl.start();
+    assert.ok(/^nicht da/.test(pl.stats().audioManager));
+    pl._put('ExternalDeviceBtA', 'currentItemMetadata', items('S', 'A'));
+    pl._put('ExternalDeviceBtA', 'playerState', 1);
+    assert.strictEqual(await pl.pause(true), 'OK');
+    assert.strictEqual(await pl.pause(false), 'OK');
+    assert.deepStrictEqual(sent.map((x) => x[2]), ['PAUSE PRESS', 'PAUSE RELEASE', 'PLAY PRESS', 'PLAY RELEASE']);
+});
+
+test('players.js: nur sendButtonEvent, setTime und setSinkMuteState, kein Setter, kein Schreiben', () => {
     const fs = require('fs'), path = require('path');
     const src = fs.readFileSync(path.join(__dirname, '..', 'apps', 'gs_nowplaying', 'players.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     ['setValue', 'signals.set', 'writeFile', 'appendFile', 'unlink', 'rename', 'child_process', 'callMethod'].forEach((w) => assert.ok(src.indexOf(w) < 0, 'players.js uses ' + w));
-    const methods = src.match(/'(sendButtonEvent|setTime|setPlaybackSpeed|setCurrentItem\w*|playFile|setPlaylist|sendTouchEvent)'/g) || [];
-    assert.deepStrictEqual(Array.from(new Set(methods)).sort(), ["'sendButtonEvent'", "'setTime'"]);
+    const methods = src.match(/'(sendButtonEvent|setTime|setSinkMuteState|setVolume|setMainSinkSoundProperty|connect|disconnect|setPlaybackSpeed|setCurrentItem\w*|playFile|setPlaylist|sendTouchEvent)'/g) || [];
+    assert.deepStrictEqual(Array.from(new Set(methods)).sort(), ["'sendButtonEvent'", "'setSinkMuteState'", "'setTime'"]);
 });

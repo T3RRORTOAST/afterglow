@@ -46,7 +46,7 @@ function sourceRows(src, now) {
     const rows = [
         ['Version', String(info.version)],
         ['Quelle', s.source === 'demo' ? 'Demo' : m.via || '–'],
-        ['Steuerung', s.source === 'demo' ? 'Demo' : m.controllable ? 'ja (' + m.via.replace(/^MediaPlayer /, '') + ')' : 'nein (nur Anzeige)'],
+        ['Steuerung', s.source === 'demo' ? 'Demo' : m.controllable ? 'ja (' + m.via.replace(/^MediaPlayer /, '') + ')' + (pl && pl.audioManager === 'bereit' ? ', Pause = stumm' : '') : 'nein (nur Anzeige)'],
         ['HmiMediaState', s.iface === 'ok' ? 'erreichbar' : s.iface === 'missing' ? 'fehlt' : 'unbekannt'],
         ['Lied vorhanden', m.hasTrack ? 'ja' : 'nein'],
         ['Läuft', m.paused ? 'nein (Pause)' : 'ja'],

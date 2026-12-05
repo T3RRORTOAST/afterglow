@@ -20,10 +20,17 @@ Eine iDrive-7-App (MGU, Zentraldisplay 1920×720), die das gerade laufende Lied 
   die HMI dasselbe Lied zeigt. Das Cover kommt als Datei (Metadaten `COVER_FILE`), die App liest sie (höchstens 2 MB).
 - **Sonst `HmiMediaState`** (Instanz `HMI_CID`, Felder `playerMetadata`, `trackProgress`, `coverArt`): was die HMI als
   Medium zeigt, etwa Radio. Diese Quelle ist nur Anzeige.
-- **Steuerung** nur für eine `MediaPlayer`-Quelle: ⏯ sendet `PLAY` oder `PAUSE`, ⏮ ⏭ `ITEM_PREV` / `ITEM_NEXT` (je Drücken
-  und Loslassen über `sendButtonEvent`), die Zeitleiste `setTime`. Das sind die einzigen Methoden, die die App aufruft
-  (`app.json` `"_methods"`); sie schreibt keine Felder. Das Log zeigt `control: next -> ITEM_NEXT OK` oder den Fehler der
-  Quelle, nie Titel. Ohne steuerbare Quelle: `control: <Aktion> (keine steuerbare Quelle: HmiMediaState)`.
+- **Steuerung** nur für eine `MediaPlayer`-Quelle: ⏮ ⏭ senden `ITEM_PREV` / `ITEM_NEXT` (Drücken und Loslassen über
+  `sendButtonEvent`), die Zeitleiste `setTime`.
+- **⏯ Pause und Weiter** schalten den Hauptlautsprecher stumm und wieder laut, genau wie ein Druck auf den
+  Lautstärkeknopf des Autos (GENIVI-Audio-Manager `org.genivi.am.commandinterface.CommandControl`, `setSinkMuteState`,
+  Lautsprecher 1). Das Auto pausiert dabei selbst das Telefon und setzt beim Lautschalten fort. Grund: Im G23
+  (2026-12-05, Spotify über Bluetooth) beantwortete das Auto `sendButtonEvent` `PAUSE`, `PLAY` und `STOP` mit „OK“, die
+  Musik lief aber weiter. Stummschalten pausierte sie nach 1,4 s, Lautschalten startete sie wieder. War das Lied am Telefon
+  pausiert (nicht stumm), drückt die App zusätzlich `PLAY`. Ohne Audio-Manager nimmt sie die Tasten `PAUSE` / `PLAY`.
+- Das sind die einzigen Methoden, die die App aufruft (`app.json` `"_methods"`); sie schreibt keine Felder. Das Log zeigt
+  `control: next -> ITEM_NEXT OK`, `control: play -> MUTE OK` oder den Fehler der Quelle, nie Titel. Ohne steuerbare
+  Quelle: `control: <Aktion> (keine steuerbare Quelle: HmiMediaState)`.
 - Warum so: Im G23 (2026-12-05, Bluetooth) kamen die Cover-Teilstücke von `HmiMediaState` nie vollständig an,
   `MediaPlayer[ExternalDeviceBtA]` lieferte Titel, Zeit in ms, Zustand und ein JPEG-Cover als Datei.
 - Dazu kommt der Drehgeber (`FrontCCU.statusRotaryEncoderState`, nur lesend), um das Vollbild zu wecken.
@@ -37,8 +44,12 @@ Eine iDrive-7-App (MGU, Zentraldisplay 1920×720), die das gerade laufende Lied 
 - Touch im Vollbild braucht den Dialekt mgu-render/1 mit Pixmaps (`"pixmaps": true` in `app.json`, Kit-Änderung siehe
   `kit/PATCHES-np.md`). Bietet der Renderer keine Pixmaps, fällt die App auf den Upstream-Dialekt zurück: Bilder und
   Controller gehen dann, Touch nicht.
-- **Offen im Auto:** Darf die App die Cover-Datei lesen? (Die Diagnose zeigt auf der Seite „Cover“ gelesene Dateien
-  oder Fehlercode und Ordner.) Nehmen alle Quellen die Tasten an? (Seite „Quelle“, „Letzter Befehl“.)
+- Pause ist Stummschalten: Während der Pause ist das Auto stumm, wie nach einem Druck auf den Lautstärkeknopf. Wer am
+  Knopf wieder laut dreht, startet die Musik ebenfalls.
+- **Im Auto geprüft (G23, Bluetooth):** Cover-Datei lesbar, ⏮ ⏭ und Spulen gehen, Pause/Weiter über das Stummschalten
+  live getestet. CarPlay ist noch offen.
+- Die große Kachel hält Abstand zu den Rändern, die die HMI abschneidet, und zu ihrem eigenen dunklen Schatten oben
+  und unten (`startWidget.safe` = [seitlich, oben, unten]); sie hat keinen eigenen Schatten.
 - Die halbe Kachel zeigt Text in Textfeldern der HMI, die nur ASCII annehmen: Umlaute werden umschrieben (Ü → Ue). Die
   große Kachel und das Vollbild zeichnen den Text als Bild, mit Umlauten.
 

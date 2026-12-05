@@ -12,7 +12,8 @@ const HMS = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
 const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
 const MP = 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer';
 const CPM = 'de.bmw.infotainment.a4a.carplay.CarPlayManager';
-const OURS = [HMS, CCU, MP, CPM];
+const AM = 'org.genivi.am.commandinterface.CommandControl';
+const OURS = [HMS, CCU, MP, CPM, AM];
 
 const PY = [
     'import json, sys',
@@ -42,8 +43,9 @@ function readOnly(p) {
         if (!e) return;
         assert.ok(e && typeof e === 'object', i + ' is an object');
         assert.ok(!e.broadcasts, i + ': no broadcasts');
-        // methods: only MediaPlayer's buttons and seek (players.js)
-        if (e.methods) { assert.strictEqual(i, MP, i + ': no methods'); e.methods.forEach((m) => assert.ok(['sendButtonEvent', 'setTime'].indexOf(m) >= 0, m)); }
+        // methods: only MediaPlayer's buttons and seek, the audio manager's mute (pause; players.js)
+        const allowed = i === MP ? ['sendButtonEvent', 'setTime'] : i === AM ? ['setSinkMuteState'] : [];
+        if (e.methods) { assert.ok(allowed.length, i + ': no methods'); e.methods.forEach((m) => assert.ok(allowed.indexOf(m) >= 0, i + ': ' + m)); }
         Object.keys(e.attributes || {}).forEach((k) => assert.ok(/^[rs]+$/.test(e.attributes[k]), i + '.' + k));
     });
 }
@@ -56,6 +58,7 @@ test('build: ohne Katalog (PC) bleibt das Manifest wie erklärt, ohne Setter, Me
         methods: ['sendButtonEvent', 'setTime'] });
     assert.deepStrictEqual(r.proxies[CPM], { instances: 'CarPlayManagerInst1', attributes: { projectedGuidanceActive: 'rs', projectedGuidanceMetadataAvailable: 'rs' } });
     assert.deepStrictEqual(r.proxies[HMS], { instances: 'HMI_CID', attributes: { playerMetadata: 'rs', trackProgress: 'rs', coverArt: 'rs' } });
+    assert.deepStrictEqual(r.proxies[AM], { instances: '1', methods: ['setSinkMuteState'] });
     readOnly(r.proxies);
 });
 
@@ -67,8 +70,9 @@ test('build: Einheit ohne MediaPlayer und CarPlayManager - beide fallen weg, der
     });
     assert.strictEqual(r.proxies[MP], null);
     assert.strictEqual(r.proxies[CPM], null);
+    assert.strictEqual(r.proxies[AM], null);
     assert.deepStrictEqual(r.proxies[HMS], { instances: 'HMI_CID', attributes: { playerMetadata: 'rs', trackProgress: 'rs', coverArt: 'rs' } });
-    assert.deepStrictEqual(Object.keys(r.missing).sort(), [CPM, MP].sort());
+    assert.deepStrictEqual(Object.keys(r.missing).sort(), [AM, CPM, MP].sort());
     readOnly(r.proxies);
 });
 

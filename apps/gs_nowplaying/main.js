@@ -188,7 +188,7 @@ mgu.run({
         };
 
         /* ---------- home-screen widget ---------- */
-        const sw = spec.startWidget || { size: [384, 256], scale: 2, safe: [0.07, 0.14] };
+        const sw = spec.startWidget || { size: [384, 256], scale: 2, safe: [0.09, 0.2, 0.16] };
         const TL = tile.geom(sw);
         const cellsSent = {};
         const tileDrawn = {};
@@ -258,10 +258,12 @@ mgu.run({
             } else {
                 const m = media.state();
                 if (!players || !m.controllable) { log.info('control: ' + key + ' (keine steuerbare Quelle: ' + m.via + ')'); kick(); return; }
-                const btn = BTN[key] || (m.paused ? 'PLAY' : 'PAUSE');
+                // prev / next: the source's buttons; play: pause = mute the main sink, as the volume knob (players.js)
+                const btn = BTN[key];
                 if (key === 'play') media.expectPaused(!m.paused);    // shown at once
-                players.button(btn).then((v) => {
-                    log.info('control: ' + key + ' -> ' + btn + ' ' + v);
+                (btn ? players.button(btn) : players.pause(!m.paused)).then((v) => {
+                    const sent = btn || (players.lastCall ? players.lastCall.what : '?');
+                    log.info('control: ' + key + ' -> ' + sent + ' ' + v);
                     if (v !== 'OK' && key === 'play') media.expectPaused(m.paused);   // back to what the source says
                     kick();
                 });
