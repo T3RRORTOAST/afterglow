@@ -340,7 +340,81 @@ function vgradient(w, h, c0, c1) {
     return im;
 }
 
+/** Mean colour [r, g, b] of src (every 4th pixel of every 4th row: enough for a cover). */
+function average(src) {
+    const d = src.data, w = src.w, h = src.h;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let y = 0; y < h; y += 4) {
+        for (let x = 0, o = y * w * 4; x < w; x += 4, o += 16) { r += d[o]; g += d[o + 1]; b += d[o + 2]; n++; }
+    }
+    return n ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : [0, 0, 0];
+}
+
+/**
+ * Horizontal fade into colour rgb, in place: left of x0 all rgb, from x0 to x1 the image comes in (smoothstep),
+ * right of x1 untouched. x1 < x0 runs it the other way (rgb on the right).
+ */
+function hfade(dst, x0, x1, rgb) {
+    const w = dst.w, h = dst.h, d = dst.data, span = x1 - x0;
+    if (!span) return dst;
+    const a = new Int32Array(w);                   // the image's share per column, 0..256
+    for (let x = 0; x < w; x++) {
+        let t = (x + 0.5 - x0) / span;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        a[x] = Math.round(t * t * (3 - 2 * t) * 256);
+    }
+    const R = rgb[0], G = rgb[1], B = rgb[2];
+    for (let y = 0; y < h; y++) {
+        let o = y * w * 4;
+        for (let x = 0; x < w; x++, o += 4) {
+            const k = a[x];
+            if (k === 256) continue;
+            const m = 256 - k;
+            d[o] = (d[o] * k + R * m + 128) >> 8; d[o + 1] = (d[o + 1] * k + G * m + 128) >> 8; d[o + 2] = (d[o + 2] * k + B * m + 128) >> 8;
+        }
+    }
+    return dst;
+}
+
+/**
+ * A record in place: a black disc of radius r round (cx, cy) with fine grooves and a sheen, the label (an image,
+ * pasted round) of radius lr in the middle and a spindle hole. Anti-aliased at the rim.
+ */
+function disc(dst, cx, cy, r, label, lr) {
+    const w = dst.w, h = dst.h, d = dst.data;
+    const y0 = Math.max(0, Math.floor(cy - r - 1)), y1 = Math.min(h, Math.ceil(cy + r + 1));
+    const x0 = Math.max(0, Math.floor(cx - r - 1)), x1 = Math.min(w, Math.ceil(cx + r + 1));
+    for (let y = y0; y < y1; y++) {
+        for (let x = x0, o = (y * w + x0) * 4; x < x1; x++, o += 4) {
+            const dx = x + 0.5 - cx, dy = y + 0.5 - cy, q = Math.sqrt(dx * dx + dy * dy);
+            const cov = r - q + 0.5;
+            if (cov <= 0) continue;
+            // grooves: a faint ring every 4 px; sheen: lighter towards 45 degrees
+            const groove = (Math.floor(q) & 3) === 0 ? 10 : 0;
+            const ang = Math.abs(Math.sin(2 * Math.atan2(dy, dx)));
+            const v = 16 + groove + Math.round(ang * 14);
+            const k = cov >= 1 ? 256 : Math.round(cov * 256), m = 256 - k;
+            d[o] = (v * k + d[o] * m + 128) >> 8; d[o + 1] = (v * k + d[o + 1] * m + 128) >> 8; d[o + 2] = ((v + 3) * k + d[o + 2] * m + 128) >> 8;
+        }
+    }
+    if (label && lr > 0) {
+        const s = Math.round(lr * 2);
+        paste(dst, label.w === s && label.h === s ? label : resize(label, s, s), cx - lr, cy - lr, lr);
+        const hr = Math.max(2, lr * 0.08);
+        for (let y = Math.floor(cy - hr - 1); y < cy + hr + 1; y++) {
+            for (let x = Math.floor(cx - hr - 1); x < cx + hr + 1; x++) {
+                if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                const dx = x + 0.5 - cx, dy = y + 0.5 - cy, cov = hr - Math.sqrt(dx * dx + dy * dy) + 0.5;
+                if (cov <= 0) continue;
+                const o = (y * w + x) * 4, k = cov >= 1 ? 256 : Math.round(cov * 256), m = 256 - k;
+                d[o] = (12 * k + d[o] * m) >> 8; d[o + 1] = (12 * k + d[o + 1] * m) >> 8; d[o + 2] = (14 * k + d[o + 2] * m) >> 8;
+            }
+        }
+    }
+    return dst;
+}
+
 module.exports = {
     create, copy, crop, resize, blur, tone, cropSquare, fillCover, vignette, bottomShade, shadow, paste, rrCoverage,
-    vgradient,
+    vgradient, average, hfade, disc,
 };

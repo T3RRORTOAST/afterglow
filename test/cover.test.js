@@ -80,3 +80,17 @@ test('cover: Szene mit Cover zeigt das scharfe Cover in der Mitte des Quadrats',
     const i = ((L.cover.y + 268) * 1920 + L.cover.x + 268) * 4;
     assert.ok(sc.data[i] > 240 && sc.data[i + 1] < 15, Array.from(sc.data.slice(i, i + 3)).join(','));
 });
+
+test('Szene: Design-Hintergründe (einfarbig, Verlauf ins Cover, Schallplatte) bauen ohne Fehler', async () => {
+    const P = app('player');
+    const cs = new Covers({ maxScenes: 20 });
+    const e = await cs.add('x', require('fs').readFileSync(require('path').join(__dirname, 'fixtures/cover.png')));
+    for (const d of P.DESIGNS) {
+        const L = P.layout(960, 360, false, { design: d });
+        const sc = cs.scene(e, L);
+        assert.strictEqual(sc.data.length, 960 * 360 * 4, d);
+        assert.ok(cs.scene(null, L).data.length === 960 * 360 * 4, d + ' without a cover');
+    }
+    const N = cs.scene(e, P.layout(960, 360, false, { design: 'nacht' }));
+    assert.deepStrictEqual(Array.from(N.data.slice(0, 3)), [0, 0, 0], 'Nacht: black');
+});

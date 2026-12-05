@@ -99,11 +99,22 @@ class Covers {
         return im;
     }
 
+    /**
+     * The design's scene (player.js layouts): L.bg 'blur' (default: the cover, blurred and toned) or 'solid' (one
+     * colour: L.bgColor [r, g, b], or the cover's mean colour times L.bgDark); L.disc { cx, cy, r, lr }: a record
+     * under the cover with the cover as its label; L.fade { x0, x1 }: the cover runs out into the solid colour.
+     */
     _coverScene(entry, L) {
-        const bg = I.fillCover(entry.base, L.w, L.h);
-        I.tone(bg, num(L.bright, 1), num(L.sat, 1), true);
+        let bg, solid = null;
+        if (L.bg === 'solid') {
+            solid = L.bgColor || shade(I.average(entry.base), num(L.bgDark, 0.45));
+            bg = I.create(L.w, L.h, solid);
+        } else {
+            bg = I.fillCover(entry.base, L.w, L.h);
+            I.tone(bg, num(L.bright, 1), num(L.sat, 1), true);
+        }
         I.vignette(bg, num(L.vignette, 0));
-        I.bottomShade(bg, num(L.bottomShade, 0));
+        if (L.disc) I.disc(bg, L.disc.cx, L.disc.cy, L.disc.r, entry.sharp, L.disc.lr);
         const c = L.cover;
         if (c && c.size > 0) {
             this._shadow(bg, c, L.shadow);
@@ -111,11 +122,13 @@ class Covers {
             const img = s.w === c.size && s.h === c.size ? s : I.resize(s, c.size, c.size);
             I.paste(bg, img, c.x, c.y, c.r || 0);
         }
+        if (L.fade) I.hfade(bg, L.fade.x0, L.fade.x1, solid || [0, 0, 0]);
+        I.bottomShade(bg, num(L.bottomShade, 0));
         return bg;
     }
 
     _neutralScene(L) {
-        const bg = I.vgradient(L.w, L.h, NEUTRAL_TOP, NEUTRAL_BOTTOM);
+        const bg = L.bg === 'solid' && L.bgColor ? I.create(L.w, L.h, L.bgColor) : I.vgradient(L.w, L.h, NEUTRAL_TOP, NEUTRAL_BOTTOM);
         I.vignette(bg, num(L.vignette, 0));
         const c = L.cover;
         if (c && c.size > 0) {
@@ -135,6 +148,8 @@ class Covers {
     }
 }
 
+/** rgb times f (darker for f < 1) */
+function shade(rgb, f) { return rgb.map((v) => Math.max(0, Math.min(255, Math.round(v * f)))); }
 function num(v, dflt) { return typeof v === 'number' && isFinite(v) ? v : dflt; }
 
 module.exports = { Covers };

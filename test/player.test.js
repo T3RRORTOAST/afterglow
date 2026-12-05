@@ -208,3 +208,59 @@ test('draw: Vorschau Softwaregröße 1600x520 und Überblendung', () => {
         { idle: 0, xfade: null, animating: false }, { cur: { awake: 7102, idle: 7103 }, prev: null }, { press: () => {} });
     const cv2 = new Canvas(1920, 720); play(rec2.words(), cv2); writePreview('player-empty', cv2);
 });
+
+/* ---------- the eight designs ---------- */
+
+test('Designs: alle 8 zeichnen wach, ohne Lied, pausiert und mit Controller-Ring; Knöpfe und Zeit auf der Seite, Ecken frei', () => {
+    assert.deepStrictEqual(P.DESIGNS, ['klassik', 'buehne', 'kino', 'ring', 'vinyl', 'welle', 'nacht', 'dock']);
+    const keys = new Set();
+    for (const d of P.DESIGNS) {
+        for (const [w, h] of [[1920, 720], [1600, 520]]) {
+            const A = P.layout(w, h, false, { design: d }), I = P.layout(w, h, true, { design: d });
+            assert.strictEqual(A.design, d);
+            assert.ok(!keys.has(A.key) && !keys.has(I.key), d + ': own scene keys'); keys.add(A.key); keys.add(I.key);
+            const B = A.buttons, k = A.k;
+            [B.prev, B.play, B.next].forEach((x) => assert.ok(x - B.r >= 0 && x + B.r <= w && B.y - B.r >= 0 && B.y + B.r <= h, d + ' button on the page'));
+            assert.ok(B.prev < B.play && B.play < B.next, d);
+            // the invisible corners do not take a button or the time line
+            [A.diag, A.gear].forEach((c) => {
+                [B.prev, B.play, B.next].forEach((x) => assert.ok(x + B.r <= c.x || x - B.r >= c.x + c.w || B.y - B.r >= c.y + c.h, d + ' corner over a button'));
+            });
+            if (A.bar) assert.ok(A.bar.x >= 0 && A.bar.x + A.bar.w <= w + 0.01 && A.bar.y + A.bar.h <= h + 0.01, d + ' bar');
+            assert.ok(A.text.x >= 0 && A.text.maxW > 200 * k, d + ' text');
+            for (const m of [model, Object.assign({}, model, { paused: true }), { hasTrack: false, iface: 'missing' }]) {
+                const rec = spyRec(w, h);
+                P.draw(rec, A, m, { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, { press: () => {} }, { focus: 'play', pressed: 'next', scrub: false });
+                assert.deepStrictEqual(rec.targets.map((t) => t.key).sort(), ['diag', 'next', 'play', 'prev', 'settings']);
+                rec.log.filter((e) => e[0] === 'text').forEach((e) => {
+                    const o = e[1][5]; assert.ok(o && o.literal === true && /^np_/.test(o.font), d + ' font ' + JSON.stringify(o));
+                    assert.ok(e[1][2] <= h && e[1][2] > 0, d + ' text inside: ' + e[1][0]);
+                });
+                if (m.hasTrack) assert.ok(texts(rec).some((s) => /Ölspur/.test(s)), d + ' title');
+            }
+        }
+    }
+});
+test('Designs: Zeitleiste greifbar, Ring über den Winkel; Nacht in np_light, Kino und Dock einfarbig mit Verlauf', () => {
+    for (const d of P.DESIGNS) {
+        const A = P.layout(1920, 720, false, { design: d });
+        if (A.ring) {
+            const R = A.ring;
+            assert.ok(Math.abs(P.barHit(A, R.cx + R.r, R.cy) - 0.25) < 0.01, 'ring: 3 o\'clock = a quarter');
+            assert.ok(Math.abs(P.barHit(A, R.cx, R.cy + R.r) - 0.5) < 0.01);
+            assert.strictEqual(P.barHit(A, R.cx, R.cy), null, 'the cover itself is no grip');
+        } else {
+            const b = A.bar, cy = b.y + b.h / 2;
+            assert.ok(Math.abs(P.barHit(A, b.x + b.w / 2, cy) - 0.5) < 0.01, d);
+            assert.strictEqual(P.barHit(A, b.x + b.w / 2, cy + b.h / 2 + 200), null, d);
+        }
+    }
+    const N = P.layout(1920, 720, false, { design: 'nacht' }), rec = spyRec(1920, 720);
+    P.draw(rec, N, model, { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, null);
+    assert.ok(rec.log.some((e) => e[0] === 'text' && e[1][5].font === 'np_light'));
+    assert.ok(texts(rec).indexOf('noch 2:36') >= 0 && texts(rec).indexOf('1:34') >= 0);
+    assert.strictEqual(P.layout(1920, 720, true, { design: 'nacht' }).bg, 'solid', 'idle stays black');
+    for (const d of ['kino', 'dock']) { const L = P.layout(1920, 720, false, { design: d }); assert.ok(L.bg === 'solid' && L.fade && L.fade.x1 > L.fade.x0, d); }
+    assert.ok(P.layout(1920, 720, false, { design: 'vinyl' }).disc, 'vinyl: the record in the scene');
+    assert.strictEqual(P.layout(1920, 720, false, { design: 'unbekannt' }).design, 'klassik');
+});

@@ -235,7 +235,7 @@ mgu.run({
         const idleWanted = () => settings.get('idle') !== false;
         // the settings (app.json): idle after n s, the controls right or left of the cover
         const idleAfterMs = () => { const v = Number(settings.get('idleAfter')); return (v > 0 ? v : 8) * 1000; };
-        const layoutOpts = () => ({ side: settings.get('side') === 'left' ? 'left' : 'right' });
+        const layoutOpts = () => ({ design: settings.get('design') || 'klassik', side: settings.get('side') === 'left' ? 'left' : 'right' });
         const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
         let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
         settings.onChange((key, v) => { log.info('setting: ' + key + ' = ' + v); kick(); });
@@ -412,7 +412,7 @@ mgu.run({
             if (!pl || !m || !m.hasTrack || !(m.totalMs > 0)) return null;
             const s = pl.scale || 1, sx = x * s + (pl.ox || 0), sy = y * s + (pl.oy || 0);
             const L = P.layout(pl.w, pl.h, false, layoutOpts());
-            const f = down ? P.barHit(L, sx, sy) : P.barFrac(L, sx);
+            const f = down ? P.barHit(L, sx, sy) : P.barFrac(L, sx, sy);
             return f === null ? null : Math.round(f * m.totalMs);
         }
         function seek(ms) {
@@ -533,7 +533,7 @@ mgu.run({
         };
         const info = { version: spec.version || '?', startedAt, renderer,
             mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
-                + (layoutOpts().side === 'left' ? ', Knöpfe links' : '') : 'Software (PNG), ohne Ruhemodus') };
+                + ', Design ' + P.NAMES[Math.max(0, P.DESIGNS.indexOf(layoutOpts().design))] + (layoutOpts().side === 'left' ? ', Knöpfe links' : '') : 'Software (PNG), ohne Ruhemodus') };
         const diagSrc = { media, covers, info, players, probe: null, hmi: null, dir: ctx.dataDir || null, lastWrite: null };
         // the home-tile layouts the car's HMI has (read-only, once per HmiMain3D, 60 s after the start)
         diagSrc.hmi = hmiJob({ dir: diagSrc.dir, log }).start();

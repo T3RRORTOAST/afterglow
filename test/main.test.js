@@ -42,7 +42,7 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side })[k], onChange: () => {}, schema: [] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design })[k], onChange: () => {}, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
         display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
@@ -601,4 +601,19 @@ test('main: Einstellung Bedienelemente links spiegelt die Seite; ohne Renderer-B
     assert.ok(Math.abs(target(cv, 'play').x + target(cv, 'play').w / 2 - L.buttons.play) < 0.01);
     target(cv, 'settings').run();                        // no ctx.sheet here
     assert.deepStrictEqual(st.opened, ['SETTINGS']);
+}));
+
+test('main: Einstellung Design wählt das Layout; im Ring spult der Finger über den Winkel', () => withTimers(async () => {
+    const st = fakeCtx({ full: true, design: 'ring' });
+    await impl.start(st.ctx);
+    await wait(250);
+    const cv = await frame(st);
+    const P = require(path.join(APP, 'player.js'));
+    const L = P.layout(1920, 720, false, { design: 'ring' });
+    assert.ok(Math.abs(target(cv, 'play').x + target(cv, 'play').w / 2 - L.buttons.play) < 0.01);
+    const R = L.ring;
+    assert.strictEqual(st.touchFn(1, R.cx, R.cy - R.r), true, 'a finger on the ring');
+    st.touchFn(2, R.cx, R.cy + R.r);
+    st.touchFn(3, R.cx, R.cy + R.r);
+    assert.ok(st.logs.some((l) => l === 'control: seek (demo)'));
 }));

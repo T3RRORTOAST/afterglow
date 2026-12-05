@@ -63,7 +63,8 @@ test('Store-Bau: nur App, Skript und "shared" laden, Paket baut, enthält nur Be
     // only what the app loads: none of the kit's modules for other apps, no other languages, no unused atlases
     ['car.js', 'engine.js', 'dids.js', 'sgbd.js', 'sim.js', 'parked.js'].forEach((m) => assert.ok(!js.some((n) => n.endsWith('/kit/' + m)), m));
     assert.ok(!names.some((n) => /\/kit\/locales\//.test(n)), 'locales');
-    assert.ok(!names.some((n) => /\/fonts\/(gear|light|np_light)\.json$/.test(n)), 'unused fonts');
+    assert.ok(!names.some((n) => /\/fonts\/(gear|light)\.json$/.test(n)), 'unused fonts');
+    assert.ok(names.some((n) => /\/fonts\/np_light\.json$/.test(n)), 'np_light (design Nacht)');
     assert.ok(names.some((n) => /\/javascript\/NOTICE$/.test(n)), 'NOTICE in the package');
     // every relative require in the package finds its file
     js.forEach((n) => {

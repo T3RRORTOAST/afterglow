@@ -22,6 +22,27 @@ HMI die Kachel und legt ihren Schatten darüber.</sub>
   auf. **Spulen:** Finger auf die Zeitleiste und ziehen; der Knopf folgt, die Zeit zeigt das Ziel, beim Loslassen springt
   das Lied dorthin.
 
+## Designs
+
+Das Vollbild gibt es in acht Designs (Einstellung **Design**). Der Ruhemodus ist bei allen gleich: nur das Cover in der
+Mitte, bei „Nacht“ auf Schwarz.
+
+![Die acht Designs](docs/screenshots/designs.jpg)
+
+| # | Design | Aufbau | Zeitleiste |
+|---|---|---|---|
+| 1 | Klassik | Cover links, Titel, Interpret, Album und Knöpfe rechts (gespiegelt wählbar) | Linie mit Knopf |
+| 2 | Bühne | Cover in der Mitte, Titel rechtsbündig links davon, Knöpfe rechts | dünn unter dem Cover, Restzeit |
+| 3 | Kino | Cover groß am rechten Rand, läuft ins Dunkle aus; großer Titel | volle Breite an der Unterkante |
+| 4 | Ring | rundes Cover, Knöpfe auf einer Glasleiste | Ring um das Cover (Finger auf den Ring spult) |
+| 5 | Vinyl | Schallplatte schaut aus der Hülle | Punktreihe |
+| 6 | Welle | kleines Cover und Titel oben, Knöpfe oben rechts | Balken wie eine Tonspur (Deko: die App hört die Musik nicht) |
+| 7 | Nacht | Schwarz (OLED), dünne warme Schrift, große Uhrzeit, Bernstein | Haarlinie |
+| 8 | Farbfläche mit Dock | Fläche in der Farbe des Covers, Cover am rechten Rand, Knöpfe und Zeit in einem Glas-Dock | dicker Balken im Dock |
+
+Alles wird mit denselben Mitteln gezeichnet (Szene aus `cover.js`, Overlay aus `designs.js`); nichts dreht sich oder
+bewegt sich außer der Zeit.
+
 ## Einstellungen
 
 Auf der Seite ist kein Knopf dafür zu sehen, damit nichts stört. Es gibt zwei unsichtbare Flächen:
@@ -32,9 +53,10 @@ Auf der Seite ist kein Knopf dafür zu sehen, damit nichts stört. Es gibt zwei 
 
 | Einstellung | Werte |
 |---|---|
+| Design | **Klassik** / Bühne / Kino / Ring / Vinyl / Welle / Nacht (schwarz) / Farbfläche mit Dock |
 | Ruhemodus (nur Cover, wenn unbenutzt) | an (Standard) / aus: Die Bedienelemente bleiben immer sichtbar |
 | Ruhemodus nach | 5 / **8** / 15 / 30 / 60 s (nur bei Ruhemodus an) |
-| Bedienelemente | **Rechts vom Cover** / Links vom Cover (die Seite gespiegelt) |
+| Bedienelemente (nur Klassik) | **Rechts vom Cover** / Links vom Cover (die Seite gespiegelt) |
 | Demo-Daten | **Auto** / Immer / Nie |
 
 Ohne GPU-Renderer öffnet die App stattdessen die Einstellungsliste der HMI.

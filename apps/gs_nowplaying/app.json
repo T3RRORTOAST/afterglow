@@ -2,13 +2,13 @@
   "id": "gs_nowplaying",
   "title": "Now Playing",
   "description": "Zeigt das laufende Lied (Bluetooth und alles, was die HMI als Medium führt): Startbildschirm-Kachel mit Cover und Zeitleiste, Vollbild mit unscharfem Cover-Hintergrund und Ruhemodus für Nachtfahrten. Wiedergabe/Pause, Lied vor/zurück und Spulen; Einstellungen im Player (Zahnrad).",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
   "iconGlyph": "NP",
   "package": {
-    "comment": "Ins Paket nur, was die App lädt (kit/tools/build.py trim_kit): label, bold, num für die Kit-Oberfläche, np_* für die App, cjk für Titel in chinesischer/japanischer Schrift.",
+    "comment": "Ins Paket nur, was die App lädt (kit/tools/build.py trim_kit): label, bold, num für die Kit-Oberfläche, np_* für die App (np_light: Design Nacht), cjk für Titel in chinesischer/japanischer Schrift.",
     "kit": "used",
     "fonts": [
       "label",
@@ -17,6 +17,7 @@
       "np_label",
       "np_bold",
       "np_med",
+      "np_light",
       "cjk"
     ]
   },
@@ -116,6 +117,46 @@
   ],
   "settings": [
     {
+      "key": "design",
+      "label": "Design",
+      "type": "choice",
+      "default": "klassik",
+      "options": [
+        [
+          "klassik",
+          "Klassik"
+        ],
+        [
+          "buehne",
+          "Bühne"
+        ],
+        [
+          "kino",
+          "Kino"
+        ],
+        [
+          "ring",
+          "Ring"
+        ],
+        [
+          "vinyl",
+          "Vinyl"
+        ],
+        [
+          "welle",
+          "Welle"
+        ],
+        [
+          "nacht",
+          "Nacht (schwarz)"
+        ],
+        [
+          "dock",
+          "Farbfläche mit Dock"
+        ]
+      ]
+    },
+    {
       "key": "idle",
       "label": "Ruhemodus (nur Cover, wenn unbenutzt)",
       "type": "bool",
@@ -140,7 +181,7 @@
     },
     {
       "key": "side",
-      "label": "Bedienelemente",
+      "label": "Bedienelemente (Klassik)",
       "type": "choice",
       "default": "right",
       "options": [
@@ -152,7 +193,10 @@
           "left",
           "Links vom Cover"
         ]
-      ]
+      ],
+      "when": {
+        "design": "klassik"
+      }
     },
     {
       "key": "demo",
