@@ -47,6 +47,22 @@ test('hitch: Seite hält den Tick (spät angekommen) -> App; mit GC in der Zeit 
     assert.strictEqual(m2.rows(r + 5000).length, 3);
 });
 
+test('hitch: GC-Eintrag kommt erst nach dem späten Tick (Node 8) -> trotzdem GC', () => {
+    const m = new Hitch();
+    m.active(true, 1000 / 60);
+    let r = 1000, n = 1;
+    for (let i = 0; i < 100; i++) { r += 17; m.tick(n++, r, r + 5000); m.drawn(r + 5001); }
+    // tick 101 is sent at r, the page is stopped 90 ms by a forced full GC, so it comes in late
+    r += 17; const sent = r; m.tick(n++, r, r + 5090); m.drawn(r + 5091);
+    r += 92; m.tick(n++, r, r + 5000); m.drawn(r + 5001);
+    m.gc(2, sent + 5000, 88);                       // the observer hears of it only now (setImmediate)
+    r += 17; m.tick(n++, r, r + 5000);
+    const s = m.stats();
+    assert.strictEqual(s.hitches, 1, JSON.stringify(s));
+    assert.strictEqual(s.gc, 1, JSON.stringify(s));
+    assert.strictEqual(s.app, 0);
+});
+
 test('hitch: Seite antwortet sofort, Tick kommt trotzdem spät -> Renderer', () => {
     const m = new Hitch();
     m.active(true, 1000 / 30);

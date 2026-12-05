@@ -82,7 +82,13 @@ How it is drawn, so it stays cheap:
   watches Node's garbage collection (`hitch.js`). Every gap longer than 2.5 frame times counts as a stutter, with its
   cause: *App* (the app answered late), *GC* (the same, with a garbage collection in that time) or *Renderer* (the app
   answered in time; the renderer or the HMI's compositor took the frame late). The counts, the last stutter and the GC
-  times are on the diagnosis page "System"; each stutter is in the log (`stutter: …`).
+  times are on the diagnosis page "System"; each stutter is in the log (`stutter: …`). A stutter is judged one
+  frame later, because Node 8 reports a garbage collection only after the late frame request has arrived.
+- **No forced garbage collection while the page shows:** the kit's tile loop forced a full garbage collection
+  (`global.gc()`, which the car's Node allows) every third second, even while the glowing page showed. On the car each
+  one stopped the app for 20–150 ms (0.5.1: 294 in 13 minutes, the cause of the stutters). It now does so only after a
+  third tile picture it really drew, and never while the renderer draws one of the app's screens
+  (`kit/PATCHES-np.md`).
 
 ## Language
 
@@ -157,6 +163,10 @@ Without the GPU renderer the app opens the HMI's settings list instead.
 - **Checked in the car (G23, Bluetooth):** cover file readable, ⏮ ⏭ and seeking work, pause/resume via mute tested
   live. CarPlay is still open. **0.5.0 in the car:** glow (30 and 60 fps) and language detection (HMI says `DEUTSCH`)
   work; a short stutter every 10–15 s. 0.5.1 reuses the frame buffers and measures the stutters (see Glow).
+  **0.5.1 in the car:** 364 stutters in 13 minutes (GC 219, App 144, Renderer 1) and 294 full garbage collections,
+  the longest 145 ms: the kit's forced collection every third second (fixed in 0.5.2). The app also stopped three
+  times in 1.5 hours; why is open. 0.5.2 logs the memory every minute, the Node's start options and a stop from
+  outside (`SIGTERM`), so the next log shows the reason.
 - The large tile: the HMI crops about 9 % at the sides and about 8 % at the top and bottom, and lays its own dark shadow
   over the top and bottom, which the app cannot remove. The content stays clear of it (`startWidget.safe` =
   [side, top, bottom]): a small cover on the left; title, artist and a short timeline on the right.
@@ -213,7 +223,7 @@ and time on the right, so a photo speaks for itself. The diagnosis is in German.
 | Cover | chunks, format (JPEG/PNG), size, decode time, errors; cover files read, error code and folder |
 | Schnittstellen (interfaces) | all media sources side by side (MediaPlayer per source, HmiMediaState, CarPlay, catalogue) |
 | HMI-Kacheln (HMI tiles) | the HMI's tile templates: which carry a picture, with mask, size (scan 60 s after start, once per HMI version) |
-| System | uptime, memory, Node, stutters (count by cause, the last one, garbage collection), state of the report file |
+| System | uptime, Node and its start options (whether a GC can be forced, heap limit), memory with the highest RSS, stutters (count by cause, the last one, garbage collection), state of the report file |
 
 The app writes the same values as `diagnose.txt` and `diagnose.json` into its data folder: 90 s after start, every
 10 min, and every 10 s while the diagnosis is open. Plus `hmi_scan.json`. No titles, artists or pictures. To fetch them

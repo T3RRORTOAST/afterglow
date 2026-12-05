@@ -49,6 +49,8 @@ const STEP_MS = 500;                             // time step of frames that don
 const FLASH_MS = 150;                            // a pressed button lights up this long
 const LONG_MS = 1000;                            // a press held this long opens the diagnosis
 const BUTTONS = ['prev', 'play', 'next'];        // the controller's ring, left to right
+const MEM_SAMPLE_MS = 5000;                       // the highest RSS: sampled this often
+const MEM_LOG_MS = 60000;                         // and logged this often
 const HIDDEN_TILE_MS = 10000;                    // a placed widget that isn't showing: redrawn this rarely
 const PROBE_IDLE_MS = 30000;                     // the media probe stops this long after the diagnosis closed
 const HMS = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
@@ -658,6 +660,22 @@ mgu.run({
             });
         }
         unref(setTimeout(() => { writeReport('start'); unref(setInterval(() => writeReport(''), REPORT_MS)); }, REPORT_FIRST_MS));
+        /*
+         * Memory: the highest RSS seen (System page) and a log line a minute - when the platform stops the app for its
+         * memory, the log shows how it grew (0.5.1: three stops in 1.5 h on the car, ~200 MB RSS after 13 min).
+         */
+        const memPeak = info.memPeak = { rss: 0, at: 0 };
+        const MB = (b) => (b / 1048576).toFixed(1);
+        let memN = 0;
+        unref(setInterval(() => {
+            const m = process.memoryUsage();
+            if (m.rss > memPeak.rss) { memPeak.rss = m.rss; memPeak.at = Date.now(); }
+            if (++memN % (MEM_LOG_MS / MEM_SAMPLE_MS) === 0) {
+                log.info('memory: rss ' + MB(m.rss) + ' MB (max ' + MB(memPeak.rss) + '), heap ' + MB(m.heapUsed) + ' / ' + MB(m.heapTotal)
+                    + ' MB, extern ' + MB(m.external || 0) + ' MB');
+            }
+        }, MEM_SAMPLE_MS));
+        log.info('node: ' + process.version + ' ' + process.arch + ', ' + report.nodeStart());
 
         log.info('now playing started');
     },

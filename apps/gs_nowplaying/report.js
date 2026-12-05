@@ -85,6 +85,17 @@ function coverRows(src, now) {
     })() : []);
 }
 
+/**
+ * How the platform started this Node: its options (the app manager's), whether a full GC can be forced (global.gc,
+ * --expose-gc: the kit's widget loop uses it) and the heap's limit. For the log and the System page.
+ */
+function nodeStart() {
+    let lim = null;
+    try { lim = require('v8').getHeapStatistics().heap_size_limit; } catch (e) { /* (no v8 module) */ }
+    const a = process.execArgv && process.execArgv.length ? process.execArgv.join(' ') : 'ohne Optionen';
+    return a + ' · gc() ' + (typeof global.gc === 'function' ? 'erzwingbar' : 'nicht erzwingbar') + (lim ? ' · Heap-Grenze ' + mb(lim) : '');
+}
+
 function systemRows(src, now) {
     const m = process.memoryUsage(), info = src.info;
     const rep = src.lastWrite;
@@ -92,7 +103,9 @@ function systemRows(src, now) {
         ['Version', String(info.version)],
         ['Laufzeit', dur(now - (info.startedAt || now))],
         ['Node', process.version + ' ' + process.arch],
-        ['Speicher', 'RSS ' + mb(m.rss) + ', Heap ' + mb(m.heapUsed) + ' / ' + mb(m.heapTotal) + (m.external != null ? ', extern ' + mb(m.external) : '')],
+        ['Node-Start', nodeStart()],
+        ['Speicher', 'RSS ' + mb(m.rss) + ', Heap ' + mb(m.heapUsed) + ' / ' + mb(m.heapTotal) + (m.external != null ? ', extern ' + mb(m.external) : '')
+            + (info.memPeak && info.memPeak.rss ? ', max RSS ' + mb(info.memPeak.rss) : '')],
     ].concat(info.hitch ? info.hitch(now) : [], [
         ['Bericht', rep ? (rep.ok ? rep.bytes + ' B, ' + Math.round((now - rep.at) / 1000) + ' s her' : 'Fehler: ' + rep.error) : 'noch nicht geschrieben'],
         ['Bericht-Datei', src.dir ? path.join(src.dir, 'diagnose.txt') : 'kein Datenordner'],
@@ -160,4 +173,4 @@ function write(dir, src, fsMod, now) {
     });
 }
 
-module.exports = { pages, text, write, stamp, headFormat, NAMES, ROWS };
+module.exports = { nodeStart, pages, text, write, stamp, headFormat, NAMES, ROWS };

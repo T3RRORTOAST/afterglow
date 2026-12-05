@@ -80,6 +80,9 @@ const log = {};
 // crashes otherwise only reach DLT; keep the reason next to the app's log
 process.on('uncaughtException', (e) => { fileLog('FATAL', 'uncaught: ' + (e && e.stack || e)); process.exit(1); });
 process.on('exit', (code) => fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' rss=' + Math.round(process.memoryUsage().rss / 1048576) + 'MB'));
+// stopped from outside (the app manager): said in the log, with the memory then; ends as the default would (143)
+// (now-playing patch, kit/PATCHES-np.md)
+process.on('SIGTERM', () => { fileLog('FATAL', 'SIGTERM'); process.exit(143); });
 
 /* ---------------- settings (persisted in data/settings.json) ---------------- */
 class Settings {
@@ -360,6 +363,9 @@ class Widget {
         this._tap = [];
         this.timing = { png: 0, push: 0 };
         this.text = new WidgetText({ unicode: !!this.spec.unicodeText, log });
+        // true while a screen of the app is drawn by the renderer (set where the display is made): no forced GC
+        // then (now-playing patch, kit/PATCHES-np.md)
+        this.gpuBusy = () => false;
     }
     get ready() { return !!this.comp; }
     /** Placed widgets: [{ spawnId, big, visible }]. */
@@ -439,23 +445,30 @@ class Widget {
      * (only while one is showing). The images are pushed as they finish; a slow push skips frames.
      */
     loop(fps, draw) {
-        let frames = 0;
+        let frames = 0, drawn = 0, timer = null, stopped = false;
         const tick = async () => {
+            if (stopped) return;
             // every placed widget, shown or not: a visibility event the app missed must not leave one blank
             const list = this.instances();
             if (list.length) {
+                let drew = false;
                 for (const i of list) {
-                    try { const cv = await draw(i); if (cv) this.image(i.spawnId, cv); } catch (e) { log.error('widget draw', e); }
+                    try { const cv = await draw(i); if (cv) { drew = true; this.image(i.spawnId, cv); } } catch (e) { log.error('widget draw', e); }
                 }
-                if (++frames % 3 === 0 && typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* ignore */ } }
+                ++frames;
+                // a full collection after every 3rd picture made (PNG buffers, which Node 8 frees late) - not on loop
+                // rounds that drew nothing, and not while the renderer draws one of the app's screens: a forced full
+                // GC stops the app 50-150 ms on the car, a visible jolt in an animated page (now-playing patch)
+                if (drew && ++drawn % 3 === 0 && !this.gpuBusy() && typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* ignore */ } }
                 if (frames % 200 === 0) {
                     log.info('widget loop: png ' + Math.round(this.timing.png / 200) + ' ms, hmi ' + Math.round(this.timing.push / 200) + ' ms per frame');
                     this.timing.png = 0; this.timing.push = 0;
                 }
             }
-            setTimeout(tick, list.length ? 1000 / Math.max(1, typeof fps === 'function' ? fps() : fps) : 1000);
+            if (!stopped) timer = setTimeout(tick, list.length ? 1000 / Math.max(1, typeof fps === 'function' ? fps() : fps) : 1000);
         };
-        setTimeout(tick, 0);
+        timer = setTimeout(tick, 0);
+        return { stop: () => { stopped = true; clearTimeout(timer); } };
     }
 }
 
@@ -561,6 +574,7 @@ async function runInner(impl) {
     const ui = new Ui(app);
     const display = new Display(ui, log, SPEC, settings, () => themes.theme(settings.get('theme')));
     ui.display = display;
+    widget.gpuBusy = () => display.active();
     const ctx = {
         app, ui, settings, log, spec: SPEC, dataDir: DATA_DIR, display, widget, background,
         signals: require('./signals'),
@@ -757,4 +771,4 @@ async function runInner(impl) {
     return ctx;
 }
 
-module.exports = { run, log, Settings, SPEC };
+module.exports = { run, log, Settings, SPEC, Widget };

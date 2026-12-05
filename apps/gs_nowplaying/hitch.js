@@ -40,6 +40,7 @@ class Hitch {
         this.s = { ticks: 0, hitches: 0, app: 0, gc: 0, renderer: 0, maxGap: 0, since: null, last: [],
             gcMajor: 0, gcMajorMax: 0, gcLong: 0, gcMax: 0 };
         this.loggedAt = -Infinity; this.unlogged = 0;
+        this.pending = [];                        // stutters seen, not yet judged (see _hitch)
     }
     /** each frame: the glow moves (on) and the frame time the renderer runs at (ms) */
     active(on, periodMs) {
@@ -49,6 +50,7 @@ class Hitch {
     /** a TICK from the renderer (n: its frame number, r: its clock in ms) */
     tick(n, r, at) {
         at = at == null ? this.now() : at;
+        this._settle();
         const off = at - r;
         if (off < this.minOff) this.minOff = off;
         if (off < this.winMin) this.winMin = off;
@@ -75,7 +77,19 @@ class Hitch {
         if (dur >= 20) this.s.gcLong++;
         this.s.gcMax = Math.max(this.s.gcMax, dur);
     }
-    _hitch(p, gap, at) {
+    /*
+     * A stutter is judged one tick later: Node 8 hands a collection to the observer only after it (setImmediate,
+     * after the I/O that brought the late tick), so judged at once a GC stall looked like the app's own (0.5.1 on the
+     * car: App 144, GC 219 - with the GC of the "App" ones arriving just after).
+     */
+    _hitch(p, gap, at) { this.pending.push({ p, gap, at }); }
+    _settle() {
+        if (!this.pending.length) return;
+        const q = this.pending;
+        this.pending = [];
+        q.forEach((h) => this._judge(h.p, h.gap, h.at));
+    }
+    _judge(p, gap, at) {
         // how long the page held tick p: from the renderer sending it (its arrival minus the lag) to its frame going out
         const sent = p.at - p.lag, out = p.drawnAt === null ? at : p.drawnAt;
         const held = out - sent;
@@ -97,10 +111,11 @@ class Hitch {
             + (this.unlogged ? ' (+' + this.unlogged + ' not logged)' : '') + '; ' + s.hitches + ' in ' + mins(at - s.since));
         this.loggedAt = at; this.unlogged = 0;
     }
-    stats() { return this.s; }
+    stats() { this._settle(); return this.s; }
     /** rows for the diagnosis (German, as the rest of it): [[label, text], ...] */
     rows(at) {
         at = at == null ? this.now() : at;
+        this._settle();
         const s = this.s, l = s.last[s.last.length - 1];
         return [
             ['Ruckler', !s.ticks ? 'keine Messung (nur während der Glow läuft)'
