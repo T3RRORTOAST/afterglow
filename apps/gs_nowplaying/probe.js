@@ -20,9 +20,9 @@
  * own screen only.
  *
  *   const { Probe } = require('./probe');
- *   const p = new Probe(ctx.signals, log, { now, catalog, missingFile });
+ *   const p = new Probe(ctx.signals, log, { now, catalog, missingFile, fed: [{ iface, instance }] });   // fed: not subscribed, main.js feeds them
  *   await p.start();      // never rejects; subscribes read-only (signals.watch: notifier + initial getter)
- *   p.feed(iface, instance, field, value)   // values main.js already receives (HmiMediaState)
+ *   p.feed(iface, instance, field, value)   // values main.js already receives (HmiMediaState, MediaPlayer)
  *   p.status()  -> [{ iface, instance, available, fields, updates, lastAt, error }]
  *   p.track()   -> [{ from, title, artist, album, durationMs, positionMs, cover: { bytes, type } | null, at }]
  *   p.catalog() -> { path, total, candidates: [iface names] } | { error }
@@ -351,6 +351,8 @@ class Probe {
         this.started = false;
         this.stopped = false;
         this.statCache = {};
+        // sources main.js already subscribes (players.js: MediaPlayer per source): fed in, not subscribed twice
+        this.fedIn = Array.isArray(o.fed) ? o.fed.map((x) => x.iface + '/' + x.instance) : [];
     }
 
     async start() {
@@ -368,6 +370,10 @@ class Probe {
                 const gone = this._missingFor(t.iface);
                 for (const inst of insts) {
                     if (this.stopped) return;
+                    if (this.fedIn.indexOf(t.iface + '/' + inst) >= 0) {
+                        if (!this.rowsList.some((r) => r.iface === t.iface && r.instance === inst)) this._row(t.iface, inst, Object.keys(t.fields).length, true);
+                        continue;
+                    }
                     const row = this._row(t.iface, inst, Object.keys(t.fields).length, false);
                     if (gone) { row.error = 'vom Installer entfernt'; continue; }
                     if (!watch) { row.error = 'keine Signale'; continue; }
@@ -396,11 +402,11 @@ class Probe {
         this.rowsList.forEach((r) => { if (r.sub) this._shut(r.sub); r.sub = null; });
     }
 
-    /** A value main.js received itself (HmiMediaState), so all sources are compared in one place. */
+    /** A value main.js received itself (HmiMediaState, MediaPlayer via players.js), so all sources are compared in one place. */
     feed(iface, instance, field, value) {
         if (!this.rowsList.some((r) => r.fed && r.iface === iface && r.instance === String(instance))) {
-            const f = FED.filter((x) => x.iface === iface)[0];
-            this._row(iface, String(instance), f ? f.fields.length : 0, true);
+            const f = FED.filter((x) => x.iface === iface)[0], tg = TARGETS.filter((x) => x.iface === iface)[0];
+            this._row(iface, String(instance), f ? f.fields.length : tg ? Object.keys(tg.fields).length : 0, true);
         }
         this._put(iface, String(instance), field, value);
     }

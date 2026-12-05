@@ -2,7 +2,7 @@
   "id": "gs_nowplaying",
   "title": "Now Playing",
   "description": "Zeigt das laufende Lied (Bluetooth und alles, was die HMI als Medium führt): Startbildschirm-Kachel mit Cover und Zeitleiste, Vollbild mit unscharfem Cover-Hintergrund und Ruhemodus für Nachtfahrten. Nur Anzeige, keine Steuerung.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -33,8 +33,12 @@
       "statusRotaryEncoderState": "rs"
     },
     "de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer": {
-      "_optional": "nur Diagnose: Titel und Zeit je Quelle (Bluetooth, CarPlay, USB), nur lesend",
+      "_optional": "Titel, Zeit, Zustand und Cover je Quelle (Bluetooth, CarPlay, USB); Wiedergabe, Pause, Lied vor/zurück und Spulen",
       "_instances": "*",
+      "_methods": [
+        "sendButtonEvent",
+        "setTime"
+      ],
       "currentItemMetadata": "rs",
       "currentItemTime": "rs",
       "playerState": "rs",
@@ -97,21 +101,6 @@
         [
           "BTN_DIAG",
           "Diagnose"
-        ]
-      ]
-    },
-    {
-      "name": "DIAG",
-      "kind": "canvas",
-      "title": "Diagnose",
-      "buttons": [
-        [
-          "BTN_PAGE_PREV",
-          "Vorige Seite"
-        ],
-        [
-          "BTN_PAGE_NEXT",
-          "Weiter"
         ]
       ]
     }

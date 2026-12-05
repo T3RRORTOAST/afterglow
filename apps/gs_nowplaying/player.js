@@ -12,7 +12,8 @@
  *                                  just pressed (highlight), by key ('prev', 'play', 'next')
  *
  * The buttons are targets (key prev / play / next / diag). What a press does is main.js's: in the demo
- * they control the demo songs, with the car's source they are display only (press feedback, no call).
+ * they control the demo songs, with a source from players.js they go to it, with HmiMediaState
+ * alone they only light up.
  */
 const { fmtTime, fit, clamp, ease } = require('./fmt');
 

@@ -13,39 +13,49 @@ Eine iDrive-7-App (MGU, Zentraldisplay 1920×720), die das gerade laufende Lied 
   auf. **Spulen:** Finger auf die Zeitleiste und ziehen; der Knopf folgt, die Zeit zeigt das Ziel, beim Loslassen springt
   das Lied dorthin.
 
-## Grenzen dieses Prototyps
+## Quellen und Steuerung
 
-- **Nur Anzeige.** Mit der echten Quelle leuchten Wiedergabe/Pause, Vor und Zurück nur auf (Spulen springt zurück) und schreiben
-  `control: <Aktion> (display only)` ins Log. Die App ruft keine Methoden auf und schreibt keine Felder. Nur die
-  Demo-Quelle (Emulator, PC) folgt den Knöpfen: Lied vor/zurück, Pause, Spulen.
-- **Quelle:** nur `HmiMediaState` (Instanz `HMI_CID`, Felder `playerMetadata`, `trackProgress` und `coverArt`). Diese
-  Quelle liefert, was die HMI selbst als Medium anzeigt, also vor allem Bluetooth-Audio. **CarPlay ist nicht eingebaut**
-  und folgt in einer späteren Phase. Ob CarPlay- oder Bluetooth-Daten auch über andere Schnittstellen kommen (MediaPlayer je
-  Quelle, CarPlayManager), prüft die Diagnose nur lesend (`probe.js`), solange sie offen ist.
+- **Zuerst `MediaPlayer` je Quelle** (`players.js`: Bluetooth A/B, CarPlay, Android Auto, USB; Felder
+  `currentItemMetadata`, `currentItemTime`, `playerState`). Gezeigt wird die Quelle, die spielt; pausiert bleibt sie, solange
+  die HMI dasselbe Lied zeigt. Das Cover kommt als Datei (Metadaten `COVER_FILE`), die App liest sie (höchstens 2 MB).
+- **Sonst `HmiMediaState`** (Instanz `HMI_CID`, Felder `playerMetadata`, `trackProgress`, `coverArt`): was die HMI als
+  Medium zeigt, etwa Radio. Diese Quelle ist nur Anzeige.
+- **Steuerung** nur für eine `MediaPlayer`-Quelle: ⏯ sendet `PLAY` oder `PAUSE`, ⏮ ⏭ `ITEM_PREV` / `ITEM_NEXT` (je Drücken
+  und Loslassen über `sendButtonEvent`), die Zeitleiste `setTime`. Das sind die einzigen Methoden, die die App aufruft
+  (`app.json` `"_methods"`); sie schreibt keine Felder. Das Log zeigt `control: next -> ITEM_NEXT OK` oder den Fehler der
+  Quelle, nie Titel. Ohne steuerbare Quelle: `control: <Aktion> (keine steuerbare Quelle: HmiMediaState)`.
+- Warum so: Im G23 (2026-12-05, Bluetooth) kamen die Cover-Teilstücke von `HmiMediaState` nie vollständig an,
+  `MediaPlayer[ExternalDeviceBtA]` lieferte Titel, Zeit in ms, Zustand und ein JPEG-Cover als Datei.
 - Dazu kommt der Drehgeber (`FrontCCU.statusRotaryEncoderState`, nur lesend), um das Vollbild zu wecken.
+
+## Grenzen
+
+- CarPlay und USB laufen über dieselbe `MediaPlayer`-Schnittstelle, sind im Auto aber noch nicht geprüft.
 - Kein Internet, keine Spotify-API, kein Kombi, kein HUD.
 - Der Ruhemodus braucht den GPU-Renderer (`idrive7-renderd`) und das Controller-Gate. Ohne beides zeichnet die App als
   PNG in den Bildbereich der HMI, dann ohne Ruhemodus und ohne Bedienung.
 - Touch im Vollbild braucht den Dialekt mgu-render/1 mit Pixmaps (`"pixmaps": true` in `app.json`, Kit-Änderung siehe
   `kit/PATCHES-np.md`). Bietet der Renderer keine Pixmaps, fällt die App auf den Upstream-Dialekt zurück: Bilder und
   Controller gehen dann, Touch nicht.
-- **Im Auto noch nicht geprüft.** Offene Fragen: Kommt das Bluetooth-Cover über `coverArt` an, in welchem Format und in
-  welcher Größe? Gibt es `trackProgress` für Bluetooth? Welches Seitenverhältnis hat die große Kachel im G23? Bei diesen
-  Fragen hilft die **Diagnose** (siehe unten).
+- **Offen im Auto:** Darf die App die Cover-Datei lesen? (Die Diagnose zeigt auf der Seite „Cover“ gelesene Dateien
+  oder Fehlercode und Ordner.) Nehmen alle Quellen die Tasten an? (Seite „Quelle“, „Letzter Befehl“.)
+- Die halbe Kachel zeigt Text in Textfeldern der HMI, die nur ASCII annehmen: Umlaute werden umschrieben (Ü → Ue). Die
+  große Kachel und das Vollbild zeichnen den Text als Bild, mit Umlauten.
 
 ## Aufbau
 
 ```
 apps/gs_nowplaying/
-  main.js     verbindet alles: Quelle, Covers, Kachel, Vollbild, Diagnose, Controller
-  media.js    Modell aus HmiMediaState (meta.js: Felder lesen, chunks.js: Cover-Teilstücke)
+  main.js     verbindet alles: Quellen, Steuerung, Covers, Kachel, Vollbild, Diagnose, Controller
+  players.js  MediaPlayer je Quelle: Titel, Zeit, Zustand, Cover-Datei; Tasten und Spulen
+  media.js    Modell: MediaPlayer zuerst, sonst HmiMediaState (meta.js: Felder lesen, chunks.js: Cover-Teilstücke)
   demo.js     Demo-Lieder für PC und Emulator
   decode.js   PNG (eigener Decoder) und JPEG (jpeg_decoder.js = jpeg-js)
   img.js      Verkleinern, Weichzeichnen, Ton, abgerundetes Einsetzen, Schatten
   cover.js    Cover-Cache und fertige, deckende Szenen in Zielgröße
   tile.js     Kachel (Bild für die große, Textzellen für die halbe Kachel)
   player.js   Vollbild, Ruhemodus, Überblendungen
-  diag.js     zeichnet eine Diagnoseseite
+  diag.js     zeichnet die Diagnose im Vollbild (Seite, Blättern, Schließen)
   NOTICE      Herkunft und Lizenztexte, geht mit ins Paket
   report.js   Diagnose in fünf Seiten und als Datei (diagnose.txt / diagnose.json)
   hmijob.js   startet den Kachel-Scan einmal, spät, und legt das Ergebnis ab
@@ -63,21 +73,24 @@ Leiste und Knöpfe werden live darüber gezeichnet.
 
 ## Diagnose
 
-Öffnen: im Vollbild den Controller 1 s gedrückt halten oder unten den Knopf „Diagnose“ wählen. Die Seiten wechseln mit
-den HMI-Knöpfen „Vorige Seite“ und „Weiter“. Oben steht, auf welcher Seite man ist, unten rechts Version, Seite und Uhrzeit,
-damit ein Foto für sich spricht.
+Öffnen: im Vollbild den Controller 1 s gedrückt halten, auf ⓘ tippen oder den HMI-Knopf „Diagnose“ wählen. Die
+Diagnose erscheint im selben Bildschirm wie der Player (ein eigener HMI-Bildschirm wurde von der HMI als Popup behandelt
+und flackerte mit dem Player). Blättern: Tipp auf ‹ und › oder Controller drehen (ein Ring wandert über ‹ › ✕) und
+drücken. Schließen: ✕, Controller nach links schieben, 1 s gedrückt halten oder wieder „Diagnose“. Unten stehen Punkte für
+die Seiten, rechts Version, Seite und Uhrzeit, damit ein Foto für sich spricht.
 
 | Seite | Inhalt |
 |---|---|
-| Quelle | HmiMediaState erreichbar, Meldungen für Titel und Position, Darstellung, Renderer-Fähigkeiten |
-| Cover | Teilstücke, Format (JPEG/PNG), Größe, Dekodierzeit, Fehler |
-| Schnittstellen | weitere Medienquellen nur lesend geprüft (CarPlay, MediaPlayer je Quelle, …) |
+| Quelle | gezeigte Quelle, ob steuerbar, letzter Befehl und Antwort, MediaPlayer-Quellen, Darstellung, Renderer |
+| Cover | Teilstücke, Format (JPEG/PNG), Größe, Dekodierzeit, Fehler; Cover-Dateien gelesen, Fehlercode und Ordner |
+| Schnittstellen | alle Medienquellen im Vergleich (MediaPlayer je Quelle, HmiMediaState, CarPlay, Katalog) |
 | HMI-Kacheln | Kachel-Vorlagen der HMI: welche ein Bild tragen, mit Maske, Größe (Scan 60 s nach dem Start, einmal je HMI-Stand) |
 | System | Laufzeit, Speicher, Node, Stand der Berichtsdatei |
 
 Dieselben Werte schreibt die App als `diagnose.txt` und `diagnose.json` in ihren Datenordner: 90 s nach dem Start, alle
 10 min und alle 10 s, solange die Diagnose offen ist. Dazu kommt `hmi_scan.json`. Keine Titel, Interpreten oder Bilder.
-Abholen per ENET, nur lesend: `setup/4-nowplaying-diagnose-holen.sh` legt die Dateien unter `setup/state/nowplaying/` ab.
+Abholen per ENET, nur lesend: `setup/4-nowplaying-diagnose-holen.sh` legt die Dateien und das Log der App unter
+`setup/state/nowplaying/` ab.
 
 ## Testen ohne Auto
 

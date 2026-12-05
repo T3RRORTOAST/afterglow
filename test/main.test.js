@@ -6,6 +6,10 @@ const Module = require('module');
 const { test, assert, APP, KIT, kit, writePreview } = require('./h');
 
 const { Recorder, imageById } = kit('record');
+// what a frame says: also the text of recorders appended to it (the GPU path draws into its own recorder)
+const protoText = Recorder.prototype.text, protoReset = Recorder.prototype.reset;
+Recorder.prototype.text = function (str) { (this._said || (this._said = [])).push(String(str)); return protoText.apply(this, arguments); };
+Recorder.prototype.reset = function () { this._said = []; return protoReset.apply(this, arguments); };
 const { Canvas } = kit('canvas');
 
 let impl = null;
@@ -19,6 +23,9 @@ const main = require(path.join(APP, 'main.js'));
 if (savedMgu) require.cache[mguFile] = savedMgu; else delete require.cache[mguFile];
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** how often the diagnosis was opened / closed (it is drawn in the player's screen: no HMI screen opens) */
+const opens = (st) => st.logs.filter((l) => l === 'diagnosis: open').length;
+const closes = (st) => st.logs.filter((l) => l === 'diagnosis: closed').length;
 const DEMO_WORDS = /Nachtfahrt|Glasbl|Ölspur|Ännchen|Midnight Ferry|Harbor|Lichter der Stadt|Grauzone|Sea Level/;
 
 function fakeCtx(opts) {
@@ -48,6 +55,7 @@ function fakeCtx(opts) {
         canvas: (w, h) => {
             const r = new Recorder(w, h); r.place = place; r.said = [];
             const t = r.text.bind(r); r.text = function (str) { r.said.push(String(str)); return t.apply(null, arguments); };
+            const ap = r.append.bind(r); r.append = function (o) { if (o && o._said) r.said.push.apply(r.said, o._said); return ap(o); };
             return r;
         },
         loop: (name, fps, fn) => { st.loops[name] = fn; return { kick: () => {}, stop: () => {} }; },
@@ -94,35 +102,47 @@ test('main: Demo, Kachel, Vollbild und Diagnose zusammen (GPU-Vollbild)', () => 
     assert.strictEqual(await st.widgetFn({ spawnId: 2, big: false, size: 1, visible: true }), null);
     const title = st.cells.filter((c) => c[0] === 2 && c[1] === 'Title').pop();
     assert.ok(title && title[2].length > 0 && /^[\x20-\x7e]*$/.test(title[2]), JSON.stringify(title));
-    // controller: held while full screen; a long press while awake opens the diagnosis
+    // controller: held while full screen; a long press while awake opens the diagnosis - in this screen
     await wait(250);
     assert.deepStrictEqual(st.grabs.slice(-1), [true]);
-    st.ccuFn({ frontRotaryEncoderOperation: 10, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 });
-    st.ccuFn({ frontRotaryEncoderOperation: 10, frontRotaryEncoderPushButton: 2, frontRotaryEncoderDeflection: 0 });
-    assert.deepStrictEqual(st.opened, ['DIAG']);
-    st.ccuFn({ frontRotaryEncoderOperation: 10, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 });
+    const c = (pb, op, df) => st.ccuFn({ frontRotaryEncoderOperation: op || 10, frontRotaryEncoderPushButton: pb, frontRotaryEncoderDeflection: df || 0 });
+    c(0); c(2);
+    assert.strictEqual(opens(st), 1);
+    assert.deepStrictEqual(st.opened, [], 'no HMI screen of its own');
+    c(0);                                                  // the long press's release presses nothing
+    let cv = await st.loops.PLAYER().then(() => st.last);
+    assert.ok(st.images.every((n) => n === 'PLAYER_GFX'));
+    assert.ok(cv.said.indexOf('Diagnose · Quelle') >= 0, cv.said.join('|'));
+    assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['diag_close', 'diag_next', 'diag_prev']);
+    // its buttons by tap: next, previous (round)
+    cv.targets.find((t) => t.key === 'diag_next').run();
+    cv = await st.loops.PLAYER().then(() => st.last);
+    assert.ok(cv.said.indexOf('Diagnose · Cover') >= 0);
+    assert.ok(cv.said.some((x) => /Seite 2\/5/.test(x)));
+    cv.targets.find((t) => t.key === 'diag_prev').run(); cv.targets.find((t) => t.key === 'diag_prev').run();
+    cv = await st.loops.PLAYER().then(() => st.last);
+    assert.ok(cv.said.indexOf('Diagnose · System') >= 0);
+    // the controller: the first turn brings the ring up (on "next"), a press presses it, turned right: close
+    c(0, 11); c(1, 11); c(0, 11);
+    cv = await st.loops.PLAYER().then(() => st.last);
+    assert.ok(cv.said.indexOf('Diagnose · Quelle') >= 0, cv.said.join('|'));
+    c(0, 12); c(1, 12); c(0, 12);
+    assert.strictEqual(closes(st), 1);
+    cv = await st.loops.PLAYER().then(() => st.last);
+    assert.ok(!cv.said.some((x) => /^Diagnose/.test(x)), 'the player again');
     // a short press does not open it, a press held 1 s does (the emulator has no long-press state)
-    st.ccuFn({ frontRotaryEncoderOperation: 10, frontRotaryEncoderPushButton: 1, frontRotaryEncoderDeflection: 0 });
-    st.ccuFn({ frontRotaryEncoderOperation: 10, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 });
-    assert.deepStrictEqual(st.opened, ['DIAG']);
-    st.ccuFn({ frontRotaryEncoderOperation: 10, frontRotaryEncoderPushButton: 1, frontRotaryEncoderDeflection: 0 });
+    c(1, 12); c(0, 12);
+    assert.strictEqual(opens(st), 1);
+    c(1, 12);
     await wait(1050);
-    st.ccuFn({ frontRotaryEncoderOperation: 10, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 });
-    assert.deepStrictEqual(st.opened, ['DIAG', 'DIAG']);
-    await st.loops.DIAG();
-    assert.ok(st.images.indexOf('DIAG_GFX') >= 0);
-    assert.ok(st.last.said.indexOf('Diagnose · Quelle') >= 0, st.last.said.join('|'));
-    // the tabs: a tap (or the controller's press on a tab) turns the page
-    st.tabFn(3); await st.loops.DIAG();
-    assert.ok(st.last.said.indexOf('Diagnose · HMI-Kacheln') >= 0);
-    assert.ok(st.last.said.some((x) => /Seite 4\/5/.test(x)));
-    st.tabFn(99); await st.loops.DIAG();
-    assert.ok(st.last.said.indexOf('Diagnose · System') >= 0);
-    // the HMI's buttons under the picture turn the pages (round)
-    st.clicks.BTN_PAGE_NEXT(); await st.loops.DIAG();
-    assert.ok(st.last.said.indexOf('Diagnose · Quelle') >= 0);
-    st.clicks.BTN_PAGE_PREV(); st.clicks.BTN_PAGE_PREV(); await st.loops.DIAG();
-    assert.ok(st.last.said.indexOf('Diagnose · HMI-Kacheln') >= 0);
+    c(0, 12);
+    assert.strictEqual(opens(st), 2);
+    // pushed left: closes the diagnosis (not the app); the HMI's button opens and closes it too
+    c(0, 12, 10);
+    assert.strictEqual(closes(st), 2);
+    assert.deepStrictEqual(st.closed, []);
+    st.clicks.BTN_DIAG(); assert.strictEqual(opens(st), 3);
+    st.clicks.BTN_DIAG(); assert.strictEqual(closes(st), 3);
     // nothing about the songs in the log
     const bad = st.logs.filter((l) => DEMO_WORDS.test(l));
     assert.deepStrictEqual(bad, []);
@@ -138,7 +158,10 @@ test('main: Software-Weg ohne Ruhemodus, Diagnose-Knopf', () => withTimers(async
     assert.ok(st.grabs.indexOf(true) < 0, 'no grab without the renderer');
     const shot = new Canvas(1600, 520); require(path.join(KIT, 'record')).play(st.last.words(), shot); writePreview('main-player-sw', shot);
     st.clicks.BTN_DIAG();
-    assert.deepStrictEqual(st.opened, ['DIAG']);
+    assert.strictEqual(opens(st), 1);
+    await st.loops.PLAYER();
+    assert.ok(st.last.said.indexOf('Diagnose · Quelle') >= 0, st.last.said.join('|'));
+    const shot2 = new Canvas(1600, 520); require(path.join(KIT, 'record')).play(st.last.words(), shot2); writePreview('main-diag-sw', shot2);
     assert.ok(!st.logs.some((l) => /Error/.test(l)), st.logs.filter((l) => /Error/.test(l)).join('\n'));
 }));
 
@@ -203,7 +226,9 @@ test('main: Tipp auf die Knöpfe steuert die Demo, Ziele in logischen px, Hervor
     target(cv, 'prev').run();
     assert.deepStrictEqual(controls(st), ['control: next (demo)', 'control: play (demo)', 'control: play (demo)', 'control: prev (demo)']);
     target(cv, 'diag').run();
-    assert.deepStrictEqual(st.opened, ['DIAG']);
+    assert.strictEqual(opens(st), 1);
+    cv = await frame(st);
+    assert.ok(cv.said.indexOf('Diagnose · Quelle') >= 0);
     assert.ok(st.logs.slice(log0).every((l) => !DEMO_WORDS.test(l)), 'no titles in the log');
 }));
 
@@ -271,13 +296,17 @@ test('main: Ruhemodus - der erste Tipp und der erste Dreh wecken nur', () => wit
         assert.strictEqual(controls(st).length, 4);
         ccu(st, 99, 1); ccu(st, 99, 0);
         assert.strictEqual(controls(st).length, 5);
-        assert.deepStrictEqual(st.opened, []);
+        assert.strictEqual(opens(st), 0);
         // held 1 s: the diagnosis while still down, nothing pressed on release
         ccu(st, 99, 1);
         await wait(1100);
-        assert.deepStrictEqual(st.opened, ['DIAG']);
+        assert.strictEqual(opens(st), 1);
         ccu(st, 99, 0);
         assert.strictEqual(controls(st).length, 5);
+        ccu(st, 99, 0, 10);                                  // pushed left: the diagnosis closes
+        assert.strictEqual(closes(st), 1);
+        assert.deepStrictEqual(st.closed, []);
+        ccu(st, 99, 0, 0);
         // pushed left: back
         ccu(st, 99, 0, 10);
         assert.deepStrictEqual(st.closed, ['PLAYER']);
@@ -290,58 +319,105 @@ test('main: Ruhemodus - der erste Tipp und der erste Dreh wecken nur', () => wit
     } finally { clock.restore(); }
 }));
 
-test('main: echte Quelle - Knöpfe nur Anzeige, kein Aufruf, kein Feld', () => withTimers(async () => {
-    const used = [];
-    let handlers = null;
+/** a car: watch() keeps every source's handlers; call() records the methods (players.js) */
+function carSignals(answer) {
+    const used = [], watched = [], h = {}, calls = [];
     const base = {
         hasNative: () => true,
-        watch: (iface, inst, h) => { if (/HmiMediaState/.test(iface)) handlers = h; return Promise.resolve({ available: true }); },
+        watch: (iface, inst, handlers) => {
+            const k = iface.split('.').pop() + '/' + inst;
+            watched.push(k); h[k] = handlers;
+            return Promise.resolve({ available: true, proxy: { k } });
+        },
+        call: (p, method, params) => { calls.push([p.k, method, params]); return Promise.resolve({ EntError: answer || 'OK' }); },
     };
     const signals = new Proxy(base, {
         get: (t, k) => { used.push(String(k)); return t[k]; },
         set: (t, k) => { used.push('SET ' + String(k)); return false; },
     });
-    const st = fakeCtx({ full: true, demo: 'auto', signals });
+    return { signals, used, watched, h, calls };
+}
+const btMeta = (title, artist) => [{ key: 'TITLE', value: { stringValue: title } }, { key: 'ARTIST', value: { stringValue: artist } }, { key: 'ITEM_ID', value: { numeric: 3 } }];
+
+test('main: echte Quelle - HmiMediaState allein nicht steuerbar, Bluetooth (MediaPlayer) bekommt die Tasten', () => withTimers(async () => {
+    const car = carSignals();
+    const st = fakeCtx({ full: true, demo: 'auto', signals: car.signals });
     await impl.start(st.ctx);
     await wait(250);
-    handlers.playerMetadata({ firstLineText: 'Interpret X', firstLineType: 1, secondLineText: 'Lied Y', secondLineType: 3, threeRowText: '', uiType: 0, trackId: 5 });
-    handlers.trackProgress({ elapsed: 10, total: 100, hasProgress: true });
+    const hms = car.h['HmiMediaState/HMI_CID'];
+    hms.playerMetadata({ firstLineText: 'Interpret X', firstLineType: 1, secondLineText: 'Lied Y', secondLineType: 3, threeRowText: '', uiType: 0, trackId: 5 });
+    hms.trackProgress({ elapsed: 10, total: 100, hasProgress: true });
     let cv = await frame(st);
-    ['prev', 'play', 'next', 'play'].forEach((k) => target(cv, k).run());
+    ['prev', 'play', 'next'].forEach((k) => target(cv, k).run());
     cv = await frame(st);
-    assert.ok(uses(cv, PRESS_PLAY), 'press feedback drawn');
-    ccu(st, 5); ccu(st, 5, 1); ccu(st, 5, 0);           // the ring comes up; the press presses play
-    assert.deepStrictEqual(controls(st), ['control: prev (display only)', 'control: play (display only)',
-        'control: next (display only)', 'control: play (display only)', 'control: play (display only)']);
-    // the source was only subscribed: no other method, no field written
-    assert.deepStrictEqual(used.filter((k) => k !== 'hasNative' && k !== 'watch'), []);
+    assert.ok(uses(cv, PRESS), 'press feedback drawn');
+    assert.deepStrictEqual(controls(st), ['control: prev (keine steuerbare Quelle: HmiMediaState)',
+        'control: play (keine steuerbare Quelle: HmiMediaState)', 'control: next (keine steuerbare Quelle: HmiMediaState)']);
+    assert.deepStrictEqual(car.calls, []);
+    // the phone over Bluetooth plays: its source is shown and takes the buttons
+    const bt = car.h['MediaPlayer/ExternalDeviceBtA'];
+    assert.ok(bt, car.watched.join(' '));
+    bt.currentItemMetadata(btMeta('Lied Y', 'Interpret X'));
+    bt.currentItemTime({ elapsed: 10000, total: 100000 });
+    bt.playerState('PLAYER_STATE_PLAY');
+    cv = await frame(st);
+    target(cv, 'next').run();
+    target(cv, 'play').run();                              // playing: pause
+    ccu(st, 5); ccu(st, 5, 1); ccu(st, 5, 0);              // the ring comes up on play; the press presses it (shown paused now: play)
+    await wait(50);
+    assert.deepStrictEqual(car.calls, [
+        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'ITEM_NEXT', action: 'PRESS' }],
+        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'ITEM_NEXT', action: 'RELEASE' }],
+        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'PAUSE', action: 'PRESS' }],
+        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'PAUSE', action: 'RELEASE' }],
+        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'PLAY', action: 'PRESS' }],
+        ['MediaPlayer/ExternalDeviceBtA', 'sendButtonEvent', { button: 'PLAY', action: 'RELEASE' }],
+    ]);
+    assert.ok(controls(st).indexOf('control: next -> ITEM_NEXT OK') >= 0, controls(st).join(' | '));
+    // subscribed, and the two methods: nothing else, no field written
+    assert.deepStrictEqual(Array.from(new Set(car.used)).sort(), ['call', 'hasNative', 'watch']);
     assert.ok(!st.logs.some((l) => /Lied Y|Interpret X/.test(l)), 'no titles in the log');
+}));
+
+test('main: Tasten - Fehler der Quelle wird geloggt, Pause springt zurück', () => withTimers(async () => {
+    const car = carSignals('NOT_SUPPORTED');
+    const st = fakeCtx({ full: true, demo: 'auto', signals: car.signals });
+    await impl.start(st.ctx);
+    await wait(250);
+    const bt = car.h['MediaPlayer/ExternalDeviceBtA'];
+    bt.currentItemMetadata(btMeta('Lied Y', 'Interpret X'));
+    bt.playerState(1);
+    const cv = await frame(st);
+    target(cv, 'play').run();
+    await wait(50);
+    assert.ok(controls(st).indexOf('control: play -> PAUSE NOT_SUPPORTED') >= 0, controls(st).join(' | '));
+    assert.strictEqual(car.calls.length, 1, 'no RELEASE after a refused PRESS');
 }));
 
 test('main: Diagnose im Auto - Probe erst mit der Diagnose, nur watch, Datei ohne Titel', () => withTimers(async () => {
     const fsm = require('fs'), os = require('os');
-    const used = [], watched = [];
-    let handlers = null;
-    const base = {
-        hasNative: () => true,
-        watch: (iface, inst, h) => { watched.push(iface.split('.').pop() + '/' + inst); if (/HmiMediaState/.test(iface)) handlers = h; return Promise.resolve({ available: true }); },
-    };
-    const signals = new Proxy(base, {
-        get: (t, k) => { used.push(String(k)); return t[k]; },
-        set: (t, k) => { used.push('SET ' + String(k)); return false; },
-    });
-    const st = fakeCtx({ full: true, demo: 'auto', signals });
+    const car = carSignals(), watched = car.watched, used = car.used;
+    const st = fakeCtx({ full: true, demo: 'auto', signals: car.signals });
     st.ctx.dataDir = fsm.mkdtempSync(path.join(os.tmpdir(), 'np-main-'));
     await impl.start(st.ctx);
     await wait(250);
-    handlers.playerMetadata({ firstLineText: 'Interpret X', firstLineType: 1, secondLineText: 'Lied Y', secondLineType: 3, threeRowText: '', uiType: 0, trackId: 5 });
-    assert.ok(!watched.some((w) => /MediaPlayer|CarPlay/.test(w)), 'no probe before the diagnosis: ' + watched.join(' '));
-    st.clicks.BTN_PAGE_NEXT(); st.clicks.BTN_PAGE_NEXT();         // page 3: Schnittstellen
-    await st.loops.DIAG();
+    car.h['HmiMediaState/HMI_CID'].playerMetadata({ firstLineText: 'Interpret X', firstLineType: 1, secondLineText: 'Lied Y', secondLineType: 3, threeRowText: '', uiType: 0, trackId: 5 });
+    const mp0 = watched.filter((w) => /^MediaPlayer\//.test(w)).sort();
+    assert.deepStrictEqual(mp0, require(path.join(APP, 'players.js')).INSTANCES.map((i) => 'MediaPlayer/' + i).sort(), 'the sources players.js shows');
+    assert.ok(!watched.some((w) => /^CarPlayManager/.test(w)), 'no probe before the diagnosis: ' + watched.join(' '));
+    st.clicks.BTN_DIAG();
+    let cv = await frame(st);
+    cv.targets.find((t) => t.key === 'diag_next').run(); cv.targets.find((t) => t.key === 'diag_next').run();   // page 3: Schnittstellen
+    await frame(st);
     await wait(300);
-    assert.ok(watched.some((w) => /^MediaPlayer\//.test(w)) && watched.some((w) => /^CarPlayManager\//.test(w)), watched.join(' '));
-    await st.loops.DIAG();
+    assert.ok(watched.some((w) => /^CarPlayManager\//.test(w)), watched.join(' '));
+    assert.deepStrictEqual(watched.filter((w) => /^MediaPlayer\//.test(w)).sort(), mp0, 'the probe takes them from players.js, no second subscription');
+    car.h['MediaPlayer/ExternalDeviceBtA'].playerState(1);                     // fed into the probe
+    cv = await frame(st);
     assert.ok(st.last.said.indexOf('Diagnose · Schnittstellen') >= 0);
+    await wait(300);
+    cv.targets.find((t) => t.key === 'diag_prev').run(); cv.targets.find((t) => t.key === 'diag_next').run();
+    await frame(st);                                             // (a page turned: the file is written again)
     assert.ok(st.last.said.indexOf('Quellen') >= 0, st.last.said.join('|'));
     await wait(300);                                             // the report file written when the diagnosis opened
     const txt = fsm.readFileSync(path.join(st.ctx.dataDir, 'diagnose.txt'), 'utf8');
@@ -349,6 +425,7 @@ test('main: Diagnose im Auto - Probe erst mit der Diagnose, nur watch, Datei ohn
     assert.ok(/== 3\/5 Schnittstellen ==/.test(txt), txt);
     assert.ok(!/Lied Y|Interpret X/.test(txt + json), 'no titles in the report file');
     assert.ok(JSON.parse(json).probe, 'probe brief in the json');
+    assert.ok(JSON.parse(json).probe.status.some((r) => r.instance === 'ExternalDeviceBtA' && r.updates > 0), 'fed MediaPlayer values reach the probe');
     assert.deepStrictEqual(used.filter((k) => k !== 'hasNative' && k !== 'watch'), []);
     assert.ok(!st.logs.some((l) => /Lied Y|Interpret X/.test(l)), 'no titles in the log');
 }));
@@ -422,7 +499,7 @@ test('main: Zeitleiste ziehen spult in der Demo, Knopf folgt dem Finger', () => 
     assert.ok(!st.logs.some((l) => /Error/.test(l)), st.logs.filter((l) => /Error/.test(l)).join('\n'));
 }));
 
-test('main: Zeitleiste im Ruhemodus nur wecken, echte Quelle nur Anzeige', () => withTimers(async () => {
+test('main: Zeitleiste im Ruhemodus nur wecken; HmiMediaState allein nicht spulbar, Bluetooth mit setTime', () => withTimers(async () => {
     const clock = clockShift();
     try {
         const st = fakeCtx({ full: true });
@@ -436,22 +513,30 @@ test('main: Zeitleiste im Ruhemodus nur wecken, echte Quelle nur Anzeige', () =>
         assert.strictEqual(st.touchFn(1, L.bar.x + 10, y), false, 'idle: the finger only wakes (the kit taps)');
         assert.deepStrictEqual(controls(st), []);
     } finally { clock.restore(); }
-    // the car's source: dragging shows the knob, nothing is called or written
-    const used = [];
-    let handlers = null;
-    const base = { hasNative: () => true, watch: (iface, inst, h) => { if (/HmiMediaState/.test(iface)) handlers = h; return Promise.resolve({ available: true }); } };
-    const signals = new Proxy(base, { get: (t, k) => { used.push(String(k)); return t[k]; }, set: (t, k) => { used.push('SET ' + String(k)); return false; } });
-    const st = fakeCtx({ full: true, demo: 'auto', signals });
+    // HmiMediaState alone: dragging shows the knob, nothing is called; a Bluetooth source: setTime
+    const car = carSignals();
+    const st = fakeCtx({ full: true, demo: 'auto', signals: car.signals });
     await impl.start(st.ctx);
     await wait(250);
-    handlers.playerMetadata({ firstLineText: 'Interpret X', firstLineType: 1, secondLineText: 'Lied Y', secondLineType: 3, threeRowText: '', uiType: 0, trackId: 5 });
-    handlers.trackProgress({ elapsed: 10, total: 100, hasProgress: true });
+    car.h['HmiMediaState/HMI_CID'].playerMetadata({ firstLineText: 'Interpret X', firstLineType: 1, secondLineText: 'Lied Y', secondLineType: 3, threeRowText: '', uiType: 0, trackId: 5 });
+    car.h['HmiMediaState/HMI_CID'].trackProgress({ elapsed: 10, total: 100, hasProgress: true });
     await frame(st);
     const L = require(path.join(APP, 'player.js')).layout(1920, 720, false);
     const y = L.bar.y + L.bar.h / 2;
     assert.strictEqual(st.touchFn(1, L.bar.x + L.bar.w * 0.8, y), true);
     await frame(st);
     assert.strictEqual(st.touchFn(3, L.bar.x + L.bar.w * 0.8, y), true);
-    assert.deepStrictEqual(controls(st), ['control: seek (display only)']);
-    assert.deepStrictEqual(used.filter((k) => k !== 'hasNative' && k !== 'watch'), []);
+    assert.deepStrictEqual(controls(st), ['control: seek (keine steuerbare Quelle: HmiMediaState)']);
+    assert.deepStrictEqual(car.calls, []);
+    const bt = car.h['MediaPlayer/ExternalDeviceBtA'];
+    bt.currentItemMetadata(btMeta('Lied Y', 'Interpret X'));
+    bt.currentItemTime({ elapsed: 10000, total: 100000 });
+    bt.playerState(1);
+    await frame(st);
+    assert.strictEqual(st.touchFn(1, L.bar.x + L.bar.w * 0.5, y), true);
+    assert.strictEqual(st.touchFn(3, L.bar.x + L.bar.w * 0.5, y), true);
+    await wait(50);
+    assert.deepStrictEqual(car.calls, [['MediaPlayer/ExternalDeviceBtA', 'setTime', { newTimeElapsed: 50000 }]]);
+    assert.strictEqual(await smallCell(st, 'Progress'), 50, 'the new position shows at once');
+    assert.deepStrictEqual(Array.from(new Set(car.used)).sort(), ['call', 'hasNative', 'watch']);
 }));

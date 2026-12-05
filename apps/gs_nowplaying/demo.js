@@ -8,8 +8,8 @@
  * song 3 has no cover (totalSize 0).
  *
  * The demo can be controlled (the full-screen buttons in the emulator): prev() / next() switch to the
- * start of the previous / next song, toggle() pauses and resumes, seek(sec) jumps within the song. Only the demo: the
- * real source (HmiMediaState) is display only.
+ * start of the previous / next song, toggle() pauses and resumes, seek(sec) jumps within the song. (In the car the
+ * buttons go to the source players.js shows.)
  */
 const { Canvas } = require('./kit/canvas');
 

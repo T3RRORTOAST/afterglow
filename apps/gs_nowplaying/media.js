@@ -1,9 +1,15 @@
 'use strict';
 /**
- * media.js - the "now playing" model, fed by HmiMediaState[HMI_CID] (or by demo.js).
+ * media.js - the "now playing" model, fed by HmiMediaState[HMI_CID] (or by demo.js) and by BMW's MediaPlayer
+ * (players.js: onPlayer / onPlayerCover).
  *
- * state() -> { source, iface, hasTrack, title, artist, album, trackKey, elapsedMs, totalMs, paused, coverId }
+ * state() -> { source, iface, via, controllable, hasTrack, title, artist, album, trackKey, elapsedMs, totalMs,
+ *              paused, coverId }
  * Events: 'change' (model changed, apart from the running elapsedMs), 'cover' ({ id, bytes }, a cover is complete).
+ *
+ * Which source shows: a MediaPlayer source while it plays (or its state is unknown), and while it is paused as
+ * long as the HMI shows the same song (or none) - so a switch to the radio shows the radio again. Otherwise
+ * HmiMediaState. Only a MediaPlayer source takes the buttons (controllable).
  *
  * Privacy: the log only ever gets times, sizes, formats and error classes - never titles, artists,
  * albums or image bytes.
@@ -23,6 +29,9 @@ const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const KEEP_COVERS = 2;
 const FRESH_PROGRESS_MS = 500;  // progress this young and near 0 at a track change belongs to the new track
 const FRESH_PROGRESS_POS_MS = 3000;
+const MP_RUN_MAX_MS = 5000;     // a MediaPlayer source that says it plays: its time runs on this far between updates
+const EXPECT_MS = 2500;         // play / pause just pressed: shown at once, until the source says so (or this long)
+const SEEK_HOLD_MS = 2500;      // a seek: its position, until the source sends a newer time
 
 const NOOP_LOG = { info() {}, warn() {}, error() {} };
 
@@ -37,6 +46,12 @@ function hex(buf, n) {
     return s;
 }
 function errClass(e) { return (e && e.name) || typeof e; }
+/** two lists of names share one (case, spaces and signs ignored; one may hold the other: 'A, B' and 'A') */
+function overlap(a, b) {
+    const n = (x) => String(x || '').toLowerCase().replace(/[\s.,;:!?'"()\[\]&/+-]+/g, '');
+    const A = a.map(n).filter(Boolean), B = b.map(n).filter(Boolean);
+    return A.some((x) => B.some((y) => x === y || (x.length >= 4 && y.indexOf(x) >= 0) || (y.length >= 4 && x.indexOf(y) >= 0)));
+}
 function sameId(a, b) { return a === null || a === undefined || b === null || b === undefined || String(a) === String(b); }
 
 class Media extends EventEmitter {
@@ -78,6 +93,13 @@ class Media extends EventEmitter {
         this.lastCover = null;
         this.lastMetaAt = null; this.lastProgressAt = null; this.lastCoverAt = null;
         this._sig = null;
+
+        // MediaPlayer (players.js): the last snapshot and this model's view of it
+        this.mp = null;              // { instance, title, artist, album, tkey, elapsedMs, totalMs, timeAt, playing, ... }
+        this.mpv = null;             // { tkey, trackKey, changeAt, coverId, prevCoverId }
+        this.mpCovers = 0;
+        this.expect = null;          // { paused, until }
+        this.mpSeek = null;          // { ms, at }
     }
 
     /** Field handlers for signals.watch. Each one is guarded, a bad value never throws into the SOME/IP binding. */
@@ -196,6 +218,83 @@ class Media extends EventEmitter {
         this._changed();
     }
 
+    /** A MediaPlayer snapshot (players.js), or null: no source with a title. */
+    onPlayer(snap) {
+        const t = this.now();
+        const before = this.state().coverId;
+        this.mp = snap || null;
+        if (snap && (!this.mpv || this.mpv.tkey !== snap.tkey)) {
+            this.trackCount++;
+            const key = 'mp:' + snap.tkey;
+            const c = this.store.filter((x) => x.trackId === key).pop();
+            this.mpv = { tkey: snap.tkey, trackKey: this.trackCount + ':mp', changeAt: t, prevCoverId: before, coverId: c ? c.id : null };
+            this.log.info('media: track change #' + this.trackCount + ' (' + snap.instance + ')');
+        }
+        if (snap && this.expect && snap.playing === !this.expect.paused) this.expect = null;
+        if (snap && this.mpSeek && snap.timeAt !== null && snap.timeAt > this.mpSeek.at + 300) this.mpSeek = null;
+        this._changed();
+    }
+
+    /** The cover file of a MediaPlayer track was read: { tkey, bytes } */
+    onPlayerCover(c) {
+        if (!c || !c.bytes || !c.bytes.length) return;
+        if (c.bytes.length > MAX_COVER_BYTES) { this.counts.tooBig++; return; }
+        const t = this.now(), id = 'mp' + (++this.mpCovers), head = c.bytes.slice(0, 4);
+        this.counts.covers++;
+        this.lastCover = { bytes: c.bytes.length, head: hex(head, 4) };
+        this.lastCoverAt = t;
+        this.store = this.store.filter((x) => x.trackId !== 'mp:' + c.tkey);
+        this.store.push({ id, bytes: c.bytes, trackId: 'mp:' + c.tkey });
+        while (this.store.length > KEEP_COVERS) this.store.shift();
+        if (this.mpv && this.mpv.tkey === c.tkey) this.mpv.coverId = id;
+        this.log.info('media: cover ' + c.bytes.length + ' B ' + fmtOf(head) + ' (MediaPlayer)');
+        this.emit('cover', { id, bytes: c.bytes });
+        this._changed();
+    }
+
+    /** play / pause was pressed: show the new state at once (until the source says so) */
+    expectPaused(paused) {
+        this.expect = { paused: !!paused, until: this.now() + EXPECT_MS };
+        this._changed();
+    }
+
+    /** a seek was sent: show the new position at once */
+    seekTo(ms) {
+        const t = this.now();
+        if (this._mpOn(t)) this.mpSeek = { ms, at: t };
+        else { this.elapsed = ms; this.lastMoveAt = t; this.progressAt = t; }
+        this._changed();
+    }
+
+    _mpOn(t) {
+        const s = this.mp;
+        if (!s || !this.mpv) return false;
+        if (s.playing !== false) return true;
+        if (this.expect && t < this.expect.until && !this.expect.paused) return true;
+        // paused or stopped: still the one shown while the HMI shows the same song, or none
+        return !this.hasTrack || overlap([this.title, this.artist], [s.title, s.artist]);
+    }
+
+    _mpState(t) {
+        const s = this.mp, v = this.mpv;
+        let paused = s.playing === null ? (s.timeAt === null || t - s.timeAt > PAUSE_MS) : !s.playing;
+        if (this.expect) { if (t < this.expect.until) paused = this.expect.paused; else this.expect = null; }
+        let el = s.elapsedMs, from = s.timeAt;
+        if (this.mpSeek) {
+            if (t - this.mpSeek.at < SEEK_HOLD_MS) { el = this.mpSeek.ms; from = this.mpSeek.at; } else this.mpSeek = null;
+        }
+        if (el !== null && !paused && from !== null) el += Math.min(Math.max(0, t - from), MP_RUN_MAX_MS);
+        if (el !== null && s.totalMs !== null && el > s.totalMs) el = s.totalMs;
+        let coverId = v.coverId;
+        if (!coverId && v.prevCoverId && t - v.changeAt < PREV_COVER_MS) coverId = v.prevCoverId;
+        const title = s.title, artist = s.artist;
+        return {
+            source: this.source, iface: this.iface, via: 'MediaPlayer ' + s.instance, controllable: true,
+            hasTrack: true, title, artist, album: s.album, trackKey: v.trackKey,
+            elapsedMs: el, totalMs: s.totalMs, paused, coverId,
+        };
+    }
+
     /** Bytes of one of the last covers, or null. */
     cover(id) {
         for (let i = 0; i < this.store.length; i++) if (this.store[i].id === id) return this.store[i].bytes;
@@ -235,6 +334,7 @@ class Media extends EventEmitter {
     state() {
         const t = this.now();
         this._eval(t);
+        if (this._mpOn(t)) return this._mpState(t);
         const paused = this._paused(t);
         let elapsedMs = this.elapsed;
         if (elapsedMs !== null && !paused && this.lastMoveAt !== null) elapsedMs += Math.min(Math.max(0, t - this.lastMoveAt), RUN_MAX_MS);
@@ -242,6 +342,8 @@ class Media extends EventEmitter {
         return {
             source: this.source,
             iface: this.iface,
+            via: this.source === 'live' ? 'HmiMediaState' : this.source,
+            controllable: false,
             hasTrack: this.hasTrack,
             title: this.title, artist: this.artist, album: this.album,
             trackKey: this.trackKey,
@@ -255,7 +357,7 @@ class Media extends EventEmitter {
     stats() {
         const c = this.counts;
         return {
-            iface: this.iface, source: this.source,
+            iface: this.iface, source: this.source, via: this.state().via,
             available: !!(this.sub && this.sub.available),
             meta: c.meta, progress: c.progress, chunks: c.chunks, covers: c.covers,
             tooBig: c.tooBig, rearIgnored: c.rearIgnored,
@@ -266,11 +368,11 @@ class Media extends EventEmitter {
 
     _changed() {
         const s = this.state();
-        const sig = [s.source, s.iface, s.hasTrack, s.title, s.artist, s.album, s.trackKey, s.totalMs, s.paused, s.coverId].join('\u0001');
+        const sig = [s.source, s.iface, s.via, s.hasTrack, s.title, s.artist, s.album, s.trackKey, s.totalMs, s.paused, s.coverId].join('\u0001');
         if (sig === this._sig) return;
         this._sig = sig;
         this.emit('change', s);
     }
 }
 
-module.exports = { Media, IFACE, INSTANCE };
+module.exports = { Media, IFACE, INSTANCE, overlap };

@@ -3,7 +3,8 @@
  * report.js - the diagnosis in pages (for the DIAG screen's tabs) and as a report file.
  *
  * pages(src) -> [{ name, rows }], rows = [[label, value], ...] (strings, at most ROWS per page, so a photo of
- * the page shows all of it). src = { media, covers, info, probe, hmi } where
+ * the page shows all of it). src = { media, covers, info, players, probe, hmi } where
+ *   players = the MediaPlayer sources (players.js) or null (demo)
  *   info  = { version, mode(), renderer(), startedAt }
  *   probe = the read-only media probe (probe.js) or null
  *   hmi   = { state, report, rows() } of the home-tile layout scan (hmi_scan.js) or null
@@ -40,17 +41,25 @@ function safeRows(fn, what) {
 function sourceRows(src, now) {
     const media = src.media, info = src.info, s = media.stats();
     const age = (t) => (t ? Math.round((now - t) / 1000) + ' s her' : '–');
-    return [
+    const m = media.state(), pl = src.players ? src.players.stats() : null;
+    const call = pl && pl.lastCall;
+    const rows = [
         ['Version', String(info.version)],
-        ['Quelle', s.source === 'demo' ? 'Demo' : s.source === 'live' ? 'HmiMediaState (HMI_CID)' : '–'],
-        ['Schnittstelle', s.iface === 'ok' ? 'erreichbar' : s.iface === 'missing' ? 'fehlt' : 'unbekannt'],
-        ['Lied vorhanden', media.state().hasTrack ? 'ja' : 'nein'],
-        ['Läuft', media.state().paused ? 'nein (Pause)' : 'ja'],
+        ['Quelle', s.source === 'demo' ? 'Demo' : m.via || '–'],
+        ['Steuerung', s.source === 'demo' ? 'Demo' : m.controllable ? 'ja (' + m.via.replace(/^MediaPlayer /, '') + ')' : 'nein (nur Anzeige)'],
+        ['HmiMediaState', s.iface === 'ok' ? 'erreichbar' : s.iface === 'missing' ? 'fehlt' : 'unbekannt'],
+        ['Lied vorhanden', m.hasTrack ? 'ja' : 'nein'],
+        ['Läuft', m.paused ? 'nein (Pause)' : 'ja'],
         ['Metadaten', s.meta + ' Meldungen, zuletzt ' + age(s.lastMetaAt)],
         ['Position', s.progress + ' Meldungen, zuletzt ' + age(s.lastProgressAt)],
-        ['Darstellung', info.mode()],
-        ['Renderer', info.renderer()],
     ];
+    if (pl) {
+        const on = pl.sources.filter((x) => !x.error).length;
+        rows.push(['MediaPlayer', on + '/' + pl.sources.length + ' Quellen' + (pl.current ? ', gezeigt: ' + pl.current : '')]);
+        rows.push(['Letzter Befehl', call ? call.what + ' ' + call.verdict + ', ' + age(call.at) : '–']);
+    }
+    rows.push(['Darstellung', info.mode()], ['Renderer', info.renderer()]);
+    return rows;
 }
 
 function coverRows(src, now) {
@@ -65,7 +74,15 @@ function coverRows(src, now) {
         ['Empfangen', age(s.lastCoverAt)],
         ['Dekodiert', c.entries + ' im Speicher' + (c.lastDecodeMs ? ', zuletzt ' + c.lastDecodeMs + ' ms' : '')],
         ['Fehler', c.lastError ? c.lastError.kind + ' (' + c.lastError.head + ')' : 'keine'],
-    ];
+    ].concat(src.players ? (() => {
+        const p = src.players.stats(), e = p.lastCoverError;
+        // the cover file of a MediaPlayer source (Bluetooth): read or not, and why (folder and error code, no file name)
+        return [
+            ['Cover-Datei', p.counts.coverReads + ' gelesen, ' + p.counts.coverErrors + ' Fehler'],
+            ['Datei-Fehler', e ? e.code + ' in ' + e.dir : 'keiner'],
+            ['Datei zuletzt', p.lastCover ? p.lastCover.bytes + ' B aus ' + p.lastCover.dir + ', ' + age(p.lastCover.at) : '–'],
+        ];
+    })() : []);
 }
 
 function systemRows(src, now) {

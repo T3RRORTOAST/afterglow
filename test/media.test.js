@@ -1,6 +1,6 @@
 'use strict';
 const { test, assert, app } = require('./h');
-const { Media, IFACE, INSTANCE } = app('media');
+const { Media, IFACE, INSTANCE, overlap } = app('media');
 const clock = () => { let t = 1000; return { now: () => t, add: (ms) => { t += ms; } }; };
 const meta = (title, artist, trackId) => ({ firstLineText: artist, firstLineType: 1, secondLineText: title, secondLineType: 3, trackId });
 test('media: Lied, Fortrechnen, Deckel bei total', () => {
@@ -65,7 +65,7 @@ test('media: Log ohne Inhalte', () => {
 test('media: Grundzustand entspricht dem Vertrag', () => {
     const md = new Media({ now: () => 0 });
     assert.deepStrictEqual(md.state(), {
-        source: 'none', iface: 'unknown', hasTrack: false, title: '', artist: '', album: '', trackKey: '',
+        source: 'none', iface: 'unknown', via: 'none', controllable: false, hasTrack: false, title: '', artist: '', album: '', trackKey: '',
         elapsedMs: null, totalMs: null, paused: false, coverId: null,
     });
 });
@@ -162,4 +162,82 @@ test('media: stats ohne Inhalte', () => {
     assert.strictEqual(st.meta, 1); assert.strictEqual(st.progress, 1); assert.strictEqual(st.chunks, 1); assert.strictEqual(st.covers, 1);
     assert.deepStrictEqual(st.lastCover, { bytes: 4, head: '89504e47' });
     assert.ok(!JSON.stringify(st).match(/Geheim/));
+});
+
+/* ---------- MediaPlayer (players.js) as the source ---------- */
+const snap = (o) => Object.assign({ instance: 'ExternalDeviceBtA', title: 'Innerbloom', artist: 'Band', album: 'Alb',
+    tkey: 'BtA|Innerbloom|Band|1', elapsedMs: 60000, totalMs: 537000, timeAt: 1000, state: 'play', playing: true, coverFile: '' }, o || {});
+test('media: MediaPlayer spielt -> hat Vorrang, Zeit läuft bis 5 s weiter, steuerbar', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onMeta(meta('Radio Song', 'Sender', 1));
+    md.onPlayer(snap());
+    c.add(3000);
+    const s = md.state();
+    assert.strictEqual(s.via, 'MediaPlayer ExternalDeviceBtA');
+    assert.ok(s.controllable && s.hasTrack && !s.paused);
+    assert.strictEqual(s.title, 'Innerbloom');
+    assert.strictEqual(s.elapsedMs, 63000);
+    c.add(10000);
+    assert.strictEqual(md.state().elapsedMs, 65000);
+});
+test('media: MediaPlayer pausiert -> bleibt, solange das HMI dasselbe Lied zeigt; sonst HmiMediaState', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.source = 'live';
+    md.onMeta(meta('Innerbloom XI', 'BAND, Hans Z', 1));
+    md.onPlayer(snap({ title: 'Innerbloom XI', artist: 'Band', state: 'pause', playing: false }));
+    let s = md.state();
+    assert.ok(s.controllable && s.paused);
+    assert.strictEqual(s.elapsedMs, 60000);
+    md.onMeta(meta('Radio Song', 'Sender', 2));                 // radio now: the paused phone is not shown
+    s = md.state();
+    assert.ok(!s.controllable);
+    assert.strictEqual(s.title, 'Radio Song');
+    assert.strictEqual(s.via, 'HmiMediaState');
+});
+test('media: ohne MediaPlayer-Titel zurück auf HmiMediaState', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.source = 'live';
+    md.onMeta(meta('H', 'A', 1));
+    md.onPlayer(snap());
+    md.onPlayer(null);
+    const s = md.state();
+    assert.strictEqual(s.via, 'HmiMediaState');
+    assert.strictEqual(s.title, 'H');
+});
+test('media: Play/Pause sofort sichtbar, Spulen hält die neue Position', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onPlayer(snap());
+    md.expectPaused(true);
+    assert.ok(md.state().paused);
+    md.onPlayer(snap({ state: 'pause', playing: false }));
+    assert.ok(md.state().paused);
+    md.expectPaused(false);
+    assert.ok(!md.state().paused);
+    md.onPlayer(snap({ timeAt: c.now() }));                      // the source plays again
+    md.seekTo(200000);
+    c.add(1000);
+    assert.strictEqual(md.state().elapsedMs, 201000);
+    md.onPlayer(snap({ elapsedMs: 202000, timeAt: c.now() + 400 }));
+    assert.strictEqual(md.state().elapsedMs, 202000);
+});
+test('media: Cover-Datei des MediaPlayer-Lieds wird gezeigt, beim Wechsel 3 s das alte', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    const got = []; md.on('cover', (x) => got.push(x));
+    md.onPlayer(snap());
+    md.onPlayerCover({ tkey: snap().tkey, bytes: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]) });
+    const id = md.state().coverId;
+    assert.ok(id && got.length === 1 && got[0].id === id);
+    assert.ok(md.cover(id).length === 6);
+    md.onPlayer(snap({ title: 'Next', tkey: 'BtA|Next|Band|2' }));
+    assert.strictEqual(md.state().coverId, id);
+    c.add(3500);
+    assert.strictEqual(md.state().coverId, null);
+    md.onPlayerCover({ tkey: 'other', bytes: Buffer.from([1]) });  // another track's cover: not shown
+    assert.strictEqual(md.state().coverId, null);
+});
+test('media: overlap vergleicht Namen tolerant', () => {
+    assert.ok(overlap(['RUFUS DU SOL, Hans Zimmer'], ['Rufus du Sol']));
+    assert.ok(overlap(['Innerbloom XI', ''], ['', 'innerbloom xi']));
+    assert.ok(!overlap(['Radio Song', 'Sender'], ['Innerbloom', 'Band']));
+    assert.ok(!overlap([''], ['']));
 });

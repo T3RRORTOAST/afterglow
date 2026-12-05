@@ -41,16 +41,19 @@ function readOnly(p) {
         const e = p[i];
         if (!e) return;
         assert.ok(e && typeof e === 'object', i + ' is an object');
-        assert.ok(!e.methods && !e.broadcasts, i + ': no methods, no broadcasts');
+        assert.ok(!e.broadcasts, i + ': no broadcasts');
+        // methods: only MediaPlayer's buttons and seek (players.js)
+        if (e.methods) { assert.strictEqual(i, MP, i + ': no methods'); e.methods.forEach((m) => assert.ok(['sendButtonEvent', 'setTime'].indexOf(m) >= 0, m)); }
         Object.keys(e.attributes || {}).forEach((k) => assert.ok(/^[rs]+$/.test(e.attributes[k]), i + '.' + k));
     });
 }
 
-test('build: ohne Katalog (PC) bleibt das Manifest wie erklärt, nur lesend', () => {
+test('build: ohne Katalog (PC) bleibt das Manifest wie erklärt, ohne Setter, Methoden nur für MediaPlayer', () => {
     if (!python) return;
     const r = fit(null);
     assert.deepStrictEqual(r.missing, {});
-    assert.deepStrictEqual(r.proxies[MP], { instances: '*', attributes: { currentItemMetadata: 'rs', currentItemTime: 'rs', playerState: 'rs', currentItemId: 's', playbackSpeed: 's' } });
+    assert.deepStrictEqual(r.proxies[MP], { instances: '*', attributes: { currentItemMetadata: 'rs', currentItemTime: 'rs', playerState: 'rs', currentItemId: 's', playbackSpeed: 's' },
+        methods: ['sendButtonEvent', 'setTime'] });
     assert.deepStrictEqual(r.proxies[CPM], { instances: 'CarPlayManagerInst1', attributes: { projectedGuidanceActive: 'rs', projectedGuidanceMetadataAvailable: 'rs' } });
     assert.deepStrictEqual(r.proxies[HMS], { instances: 'HMI_CID', attributes: { playerMetadata: 'rs', trackProgress: 'rs', coverArt: 'rs' } });
     readOnly(r.proxies);
