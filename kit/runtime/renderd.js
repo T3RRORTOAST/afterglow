@@ -55,8 +55,8 @@ const OP_IMAGE = 18;
  * A recording's words with every op 18 in the native form: upstream `id ver x y w h` (record.js) ->
  * `x y w h r id` (r = 0: square corners). A copy; null if an op is unknown (then nothing is rewritten).
  */
-function nativeImageOps(u) {
-    const o = new Uint32Array(u.length);
+function nativeImageOps(u, out) {
+    const o = out || new Uint32Array(u.length);     // out: where to write (same length as u), e.g. a message buffer
     o.set(u);
     let i = 0;
     const n = u.length;
@@ -429,13 +429,27 @@ class RenderClient extends EventEmitter {
         if (!this.ready || !this.placement) return false;
         this._ensureRes(r);
         this.waiting = true;
-        let w = r.words();
+        // the words go straight into the message (op 18 rewritten there for mgu-render/1), in a buffer kept from
+        // frame to frame (now-playing patch: one new copy a frame less, see _frameBuf)
+        const w = r.words(), b = this._frameBuf(8 + w.byteLength);
+        b.writeUInt32LE(M.FRAME, 0); b.writeUInt32LE(w.byteLength, 4);
+        const out = new Uint32Array(b.buffer, b.byteOffset + 8, w.length);
         if (this.native && this.pixmaps && r.images && r.images.size) {
-            const nw = nativeImageOps(w);
-            if (nw) w = nw;
-            else if (!this.opWarned) { this.opWarned = true; this.log.warn('renderd: a frame with an unknown draw op - images not rewritten for mgu-render/1'); }
+            if (!nativeImageOps(w, out) && !this.opWarned) { this.opWarned = true; this.log.warn('renderd: a frame with an unknown draw op - images not rewritten for mgu-render/1'); }
+        } else out.set(w);
+        return this._write(b);
+    }
+    /* The buffer for one FRAME message of `size` bytes: the one kept from the last frame once the socket has
+     * passed that on (as _imageBuf), else a new one. A glowing page sends ~50 KB of words 30-60 times a second;
+     * new buffers each time are freed late by Node 8 (in bursts: the frames stall). (now-playing patch) */
+    _frameBuf(size) {
+        const free = this.fd !== null || !this.sock || this.sock.bufferSize === 0;
+        let b = free ? this.frameStore : null;
+        if (!b || b.length < size) {
+            b = Buffer.allocUnsafeSlow(size + 16384);     // (own memory: offset 0, the words aligned)
+            if (free) this.frameStore = b;
         }
-        return this._write(msg(M.FRAME, words(w)));
+        return b.slice(0, size);
     }
 }
 

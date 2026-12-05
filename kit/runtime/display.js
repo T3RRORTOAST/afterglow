@@ -724,7 +724,11 @@ class Display {
         if (!force && this.lastWords && now - this.lastSent < 1000 && this.lastWords.length === w.byteLength && Buffer.from(w.buffer, w.byteOffset, w.byteLength).equals(this.lastWords)) return;
         this.lastSent = now;
         this.gpu.frame(out);
-        this.lastWords = Buffer.from(Buffer.from(w.buffer, w.byteOffset, w.byteLength));
+        // the copy to compare the next frame with, in memory kept from frame to frame (now-playing patch)
+        const src = Buffer.from(w.buffer, w.byteOffset, w.byteLength);
+        if (!this.lastStore || this.lastStore.length < src.length) this.lastStore = Buffer.allocUnsafeSlow(src.length + 16384);
+        src.copy(this.lastStore, 0);
+        this.lastWords = this.lastStore.slice(0, src.length);
         this._keep(name, out, softImage);
         this._stats();
     }
@@ -756,11 +760,18 @@ class Display {
 
     /** Remember the last frame: resent as keepalive, or drawn in software when the GPU goes. */
     _keep(name, r, softImage) {
-        const words = new Uint32Array(r.words());
-        this.last = {
-            name, softImage, w: r.w, h: r.h,
-            frame: { words: () => words, atlases: new Set(r.atlases), ramps: new Set(r.ramps), layersUsed: new Set(r.layersUsed || []), images: new Set(r.images || []) },
-        };
+        // a copy of the frame (the recorder is drawn into again), in memory and sets kept from frame to frame
+        // (now-playing patch: no new ~50 KB a frame)
+        const src = r.words(), n = src.length;
+        if (!this.keepStore || this.keepStore.length < n) this.keepStore = new Uint32Array(n + 4096);
+        this.keepStore.set(src);
+        const words = this.keepStore.subarray(0, n);
+        const fill = (set, from) => { set.clear(); if (from) from.forEach((v) => set.add(v)); return set; };
+        const f = this.last && this.last.frame && this.last.frame.kept ? this.last.frame
+            : { kept: true, atlases: new Set(), ramps: new Set(), layersUsed: new Set(), images: new Set() };
+        f.words = () => words;
+        fill(f.atlases, r.atlases); fill(f.ramps, r.ramps); fill(f.layersUsed, r.layersUsed); fill(f.images, r.images);
+        this.last = { name, softImage, w: r.w, h: r.h, frame: f };
         if (!this.keepTimer) {
             this.keepTimer = setInterval(() => {
                 // apps that draw only on changes still send a frame every second (renderer watchdog)

@@ -196,4 +196,20 @@ function mix(a, b, f) {
     return out;
 }
 
-module.exports = { palette, clouds, draw, mix, MODES, hsv, rgb };
+/*
+ * The glow's own time: wall time, but a step of at most maxStepMs from one frame to the next. When frames stall
+ * (the app or the renderer busy for a moment) the clouds go on from where they stood instead of jumping ahead by
+ * the time lost; nobody can tell a slow cloud from a late one. -> fn(nowMs) = seconds.
+ */
+const MAX_STEP_MS = 50;
+function clock(maxStepMs) {
+    const max = maxStepMs > 0 ? maxStepMs : MAX_STEP_MS;
+    let t = 0, last = null;
+    return (now) => {
+        if (last !== null && now > last) t += Math.min(now - last, max);
+        last = now;
+        return t / 1000;
+    };
+}
+
+module.exports = { palette, clouds, draw, mix, clock, MAX_STEP_MS, MODES, hsv, rgb };

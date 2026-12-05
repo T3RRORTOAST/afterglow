@@ -37,6 +37,7 @@ const { hmiJob } = require('./hmijob');
 const { Probe } = require('./probe');
 const { listSheet } = require('./kit/sheet');
 const glow = require('./glow');
+const { Hitch, watchGc } = require('./hitch');
 const lang = require('./lang');
 const { headFormat } = report;
 
@@ -426,7 +427,17 @@ mgu.run({
          */
         const glowSetting = () => { const g = settings.get('glow'); return g === 'calm' || g === 'lively' ? g : null; };
         const glowCan = () => { const g = ctx.display && ctx.display.gpu; return !!(g && g.native && g.pixmaps); };
-        const glowT0 = Date.now();
+        const glowTime = glow.clock();                   // the clouds' time: no jump after a stalled frame (glow.js clock)
+        // the stutter meter (hitch.js): ticks from the renderer, the page's answer, the Node's garbage collections
+        const meter = new Hitch({ log });
+        if (!watchGc(meter)) log.info('stutter meter: no GC observer (perf_hooks) in this Node');
+        let meterGpu = null;
+        function meterHook() {
+            const g = ctx.display && ctx.display.gpu;
+            if (!g || g === meterGpu || typeof g.prependListener !== 'function') return;
+            meterGpu = g;
+            g.prependListener('tick', (n, ms) => meter.tick(n, ms));      // (before the kit draws the frame for it)
+        }
         let pal = null, prevPal = null, palId = null;     // the shown cover's colours, the previous one's (cross-fade)
         let fpsSent = null;
         function glowFps(on) {
@@ -533,7 +544,7 @@ mgu.run({
             player.setIdleEnabled(full && idleWanted() && !diagOn && !settingsOpen, now);
             player.idleMs = idleAfterMs();
             const w = full ? pl.w : W, h = full ? pl.h : H;
-            if (diagOn) return renderDiag(cv, pl, w, h, now);
+            if (diagOn) { meter.active(false); return renderDiag(cv, pl, w, h, now); }
             const lo = layoutOpts(), LA = P.layout(w, h, false, lo), LI = P.layout(w, h, true, lo);
             let m = media.state();
             if (demo && demo.paused() && m.hasTrack && !m.paused) m = Object.assign({}, m, { paused: true });   // at once, not after media's 2 s
@@ -541,6 +552,8 @@ mgu.run({
             if (scrub && m.hasTrack) m = Object.assign({}, m, { elapsedMs: scrub.ms });
             const glowOn = !!(full && glowSetting() && glowCan());
             glowFps(glowOn);
+            meterHook();
+            meter.active(glowOn && !settingsOpen, String(settings.get('glowFps')) === '30' ? 1000 / 30 : 1000 / 60);
             playerScenes(m, LA, LI, now, glowOn);
             const st = player.step(now);
             const lit = !!(flash && now - flash.at < FLASH_MS);
@@ -555,7 +568,7 @@ mgu.run({
                     cur: { awake: fr(ID.FRONT_AWAKE), idle: fr(ID.FRONT_IDLE) },
                     prev: st.xfade ? { awake: fr(ID.PREV_FRONT_AWAKE), idle: fr(ID.PREV_FRONT_IDLE) } : null,
                 };
-                ids.glow = { pal: st.xfade && prevPal ? glow.mix(prevPal, pal, st.xfade.t) : pal, t: (now - glowT0) / 1000,
+                ids.glow = { pal: st.xfade && prevPal ? glow.mix(prevPal, pal, st.xfade.t) : pal, t: glowTime(now),
                     mode: glowSetting(), night: settings.get('glowNight'), LI };
             }
             const model = st.animating || lit || scrub ? m : stepped(m);
@@ -570,7 +583,9 @@ mgu.run({
             } else {
                 P.draw(cv, LA, model, st, ids, actions, hl);
             }
-            return ui.image('PLAYER_GFX', cv);
+            const shown = ui.image('PLAYER_GFX', cv);
+            meter.drawn();                               // (the frame went to the renderer in ui.image)
+            return shown;
         }
         /** The diagnosis in this screen (as the player: on the renderer at full size, else in the logical page). */
         function renderDiag(cv, pl, w, h, now) {
@@ -606,7 +621,7 @@ mgu.run({
             return 'mgu-render/1: ' + [i.touch ? 'Touch' : 'ohne Touch', i.controller ? 'Controller' : 'ohne Controller',
                 i.pixmaps ? 'Pixmaps ' + i.pixmapSide : 'ohne Pixmaps', i.frontGate ? 'Gate' : ''].filter(Boolean).join(', ');
         };
-        const info = { version: spec.version || '?', startedAt, renderer,
+        const info = { version: spec.version || '?', startedAt, renderer, hitch: () => meter.rows(),
             mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
                 + ', Design ' + P.NAMES[Math.max(0, P.DESIGNS.indexOf(layoutOpts().design))] + (layoutOpts().side === 'left' ? ', Knöpfe links' : '')
                 + ', Glow ' + (glowSetting() ? glowSetting() + ' ' + (String(settings.get('glowFps')) === '30' ? '30' : '60') + ' fps' + (glowCan() ? '' : ' (Renderer ohne Pixmap-Alpha: aus)') : 'aus')

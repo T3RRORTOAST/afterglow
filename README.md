@@ -73,8 +73,16 @@ How it is drawn, so it stays cheap:
 - **In "Night":** by default only a faint halo round the cover, so the black stays black. *Full glow* or *Off* can be
   chosen (setting **Glow in Night**).
 - Needs the GPU renderer with pixmaps. Without it (PNG into the HMI's picture area) there is no glow.
-- Not yet measured in the car. The diagnosis shows the glow mode and the renderer's fps and draw time, so a photo of it
-  says whether the head unit keeps up.
+- **No jumps after a stall:** the clouds run on their own clock, which moves at most 50 ms from one frame to the next
+  (`glow.js` `clock`). If a frame comes late, the clouds carry on from where they stood instead of jumping ahead.
+- **No new memory per frame:** a glowing frame is about 48 KB of draw words, 30–60 times a second. The kit's frame path
+  used to copy it into four new buffers each time, which Node 8 frees late and in bursts. Now it reuses its buffers
+  (`kit/PATCHES-np.md`; in a 20 s test on the Mac: 112 instead of 168 MB of memory).
+- **Stutter meter:** while the glow moves, the app times the renderer's frame requests (TICK) and its own answers and
+  watches Node's garbage collection (`hitch.js`). Every gap longer than 2.5 frame times counts as a stutter, with its
+  cause: *App* (the app answered late), *GC* (the same, with a garbage collection in that time) or *Renderer* (the app
+  answered in time; the renderer or the HMI's compositor took the frame late). The counts, the last stutter and the GC
+  times are on the diagnosis page "System"; each stutter is in the log (`stutter: …`).
 
 ## Language
 
@@ -147,7 +155,8 @@ Without the GPU renderer the app opens the HMI's settings list instead.
 - Pause is mute: while paused the car is muted, as after a press on the volume knob. Turning the knob up starts the
   music as well.
 - **Checked in the car (G23, Bluetooth):** cover file readable, ⏮ ⏭ and seeking work, pause/resume via mute tested
-  live. CarPlay is still open. The glow and the language detection (0.5.0) are not yet checked in the car.
+  live. CarPlay is still open. **0.5.0 in the car:** glow (30 and 60 fps) and language detection (HMI says `DEUTSCH`)
+  work; a short stutter every 10–15 s. 0.5.1 reuses the frame buffers and measures the stutters (see Glow).
 - The large tile: the HMI crops about 9 % at the sides and about 8 % at the top and bottom, and lays its own dark shadow
   over the top and bottom, which the app cannot remove. The content stays clear of it (`startWidget.safe` =
   [side, top, bottom]): a small cover on the left; title, artist and a short timeline on the right.
@@ -167,7 +176,8 @@ apps/gs_nowplaying/
   decode.js   PNG (own decoder) and JPEG (jpeg_decoder.js = jpeg-js)
   img.js      scaling, blurring, tone, rounded pasting, shadows
   cover.js    cover cache, finished opaque scenes at target size, and the cover "front" with alpha for the glow
-  glow.js     the glow: colours from the cover, cloud paths per mode, triangles per frame
+  glow.js     the glow: colours from the cover, cloud paths per mode, triangles per frame, its own clock
+  hitch.js    stutter meter: renderer ticks, the app's answers, Node's garbage collections
   lang.js     English and German words, the HMI language, the settings' labels
   tile.js     tile (a picture for the large one, text cells for the half one)
   player.js   full screen, idle mode, cross-fades, the glow layer
@@ -203,7 +213,7 @@ and time on the right, so a photo speaks for itself. The diagnosis is in German.
 | Cover | chunks, format (JPEG/PNG), size, decode time, errors; cover files read, error code and folder |
 | Schnittstellen (interfaces) | all media sources side by side (MediaPlayer per source, HmiMediaState, CarPlay, catalogue) |
 | HMI-Kacheln (HMI tiles) | the HMI's tile templates: which carry a picture, with mask, size (scan 60 s after start, once per HMI version) |
-| System | uptime, memory, Node, state of the report file |
+| System | uptime, memory, Node, stutters (count by cause, the last one, garbage collection), state of the report file |
 
 The app writes the same values as `diagnose.txt` and `diagnose.json` into its data folder: 90 s after start, every
 10 min, and every 10 s while the diagnosis is open. Plus `hmi_scan.json`. No titles, artists or pictures. To fetch them

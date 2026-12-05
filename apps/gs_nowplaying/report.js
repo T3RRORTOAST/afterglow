@@ -92,10 +92,11 @@ function systemRows(src, now) {
         ['Version', String(info.version)],
         ['Laufzeit', dur(now - (info.startedAt || now))],
         ['Node', process.version + ' ' + process.arch],
-        ['Speicher', 'RSS ' + mb(m.rss) + ', Heap ' + mb(m.heapUsed) + ' / ' + mb(m.heapTotal)],
+        ['Speicher', 'RSS ' + mb(m.rss) + ', Heap ' + mb(m.heapUsed) + ' / ' + mb(m.heapTotal) + (m.external != null ? ', extern ' + mb(m.external) : '')],
+    ].concat(info.hitch ? info.hitch(now) : [], [
         ['Bericht', rep ? (rep.ok ? rep.bytes + ' B, ' + Math.round((now - rep.at) / 1000) + ' s her' : 'Fehler: ' + rep.error) : 'noch nicht geschrieben'],
         ['Bericht-Datei', src.dir ? path.join(src.dir, 'diagnose.txt') : 'kein Datenordner'],
-    ];
+    ]);
 }
 
 /** -> [{ name, rows }] in NAMES order; forFile: no free text (the probe's rows show a title cut short on screen) */
