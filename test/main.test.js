@@ -42,7 +42,7 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle })[k] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side })[k], onChange: () => {}, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
         display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
@@ -203,7 +203,7 @@ test('main: Tipp auf die Knöpfe steuert die Demo, Ziele in logischen px, Hervor
     assert.strictEqual(st.ctx.spec.screens[0].controller, 'app', 'the controller also where the kit runs the screen');
     assert.strictEqual(st.ctx.spec.screens[0].pixmaps, true, 'pixel images over mgu-render/1');
     let cv = await frame(st);
-    assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['diag', 'next', 'play', 'prev']);
+    assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['diag', 'next', 'play', 'prev', 'settings']);
     // targets: the page's logical px; in screen px (x * scale + ox) they are the drawn buttons, >= 88 px
     const L = require(path.join(APP, 'player.js')).layout(1920, 720, false);
     const nx = target(cv, 'next');
@@ -545,4 +545,60 @@ test('main: Zeitleiste im Ruhemodus nur wecken; HmiMediaState allein nicht spulb
     assert.deepStrictEqual(car.calls, [['MediaPlayer/ExternalDeviceBtA', 'setTime', { newTimeElapsed: 50000 }]]);
     assert.strictEqual(await smallCell(st, 'Progress'), 50, 'the new position shows at once');
     assert.deepStrictEqual(Array.from(new Set(car.used)).sort(), ['call', 'hasNative', 'proxy', 'watch']);
+}));
+
+test('main: Einstellungen über die unsichtbare Ecke oben links und Controller nach oben, Blatt hält Controller und Finger', () => withTimers(async () => {
+    const clock = clockShift();
+    try {
+        const st = fakeCtx({ full: true, idleAfter: 30 });
+        const sheets = [];
+        st.ctx.sheet = (sh) => { sheets.push(sh); return true; };
+        await impl.start(st.ctx);
+        await wait(250);
+        let cv = await frame(st);
+        // nothing drawn for the corners: no 'i', no icon
+        assert.ok(cv.said.indexOf('i') < 0);
+        target(cv, 'settings').run();
+        assert.strictEqual(sheets.length, 1);
+        assert.strictEqual(sheets[0].title, 'Einstellungen');
+        const R = new Recorder(1600, 520); R.said = []; const t0 = R.text.bind(R);
+        R.text = function (s) { R.said.push(String(s)); return t0.apply(null, arguments); };
+        sheets[0].draw(R, { bg: '#000000', text: '#ffffff', dim: '#888888', accent: '#1c69d4' });
+        assert.ok(R.said.indexOf('Fertig') >= 0, 'German Done');
+        // while the sheet is open: the controller and the bar are not the page's
+        const n0 = controls(st).length;
+        ccu(st, 50, 0); ccu(st, 51, 0); ccu(st, 51, 1); ccu(st, 51, 0);
+        assert.strictEqual(controls(st).length, n0);
+        const L = require(path.join(APP, 'player.js')).layout(1920, 720, false);
+        assert.strictEqual(st.touchFn(1, L.bar.x + 20, L.bar.y), false, 'no seek under the sheet');
+        sheets[0].onClose();
+        // idle after the setting's 30 s, not 8 s
+        cv = await frame(st);
+        clock.by(10000); cv = await frame(st);
+        target(cv, 'next').run();
+        assert.deepStrictEqual(controls(st).slice(n0), ['control: next (demo)'], '10 s: still awake');
+        // controller pushed up (ring on): the settings again
+        ccu(st, 60, 0); ccu(st, 61, 0); ccu(st, 61, 0, 1); ccu(st, 61, 0, 0);
+        assert.strictEqual(sheets.length, 2);
+        // the top right corner: the diagnosis
+        sheets[1].onClose();
+        cv = await frame(st);
+        target(cv, 'diag').run();
+        assert.strictEqual(opens(st), 1);
+    } finally { clock.restore(); }
+}));
+
+test('main: Einstellung Bedienelemente links spiegelt die Seite; ohne Renderer-Blatt die HMI-Liste', () => withTimers(async () => {
+    const st = fakeCtx({ full: true, side: 'left' });
+    await impl.start(st.ctx);
+    await wait(250);
+    const cv = await frame(st);
+    const P = require(path.join(APP, 'player.js'));
+    const L = P.layout(1920, 720, false, { side: 'left' }), R = P.layout(1920, 720, false);
+    assert.ok(L.cover.x > R.cover.x && L.text.x < R.text.x);
+    assert.strictEqual(L.cover.x + L.cover.size, 1920 - R.cover.x, 'mirrored');
+    assert.strictEqual(L.text.maxW, R.text.maxW);
+    assert.ok(Math.abs(target(cv, 'play').x + target(cv, 'play').w / 2 - L.buttons.play) < 0.01);
+    target(cv, 'settings').run();                        // no ctx.sheet here
+    assert.deepStrictEqual(st.opened, ['SETTINGS']);
 }));

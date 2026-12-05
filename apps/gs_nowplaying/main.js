@@ -35,6 +35,7 @@ const { Players, MP, seekTarget } = require('./players');
 const report = require('./report');
 const { hmiJob } = require('./hmijob');
 const { Probe } = require('./probe');
+const { listSheet } = require('./kit/sheet');
 const { headFormat } = report;
 
 const W = 1600, H = 520;                         // the app's logical page (software path, DIAG)
@@ -232,7 +233,12 @@ mgu.run({
 
         /* ---------- full-screen page ---------- */
         const idleWanted = () => settings.get('idle') !== false;
-        const player = new P.Player({ idle: idleWanted() });
+        // the settings (app.json): idle after n s, the controls right or left of the cover
+        const idleAfterMs = () => { const v = Number(settings.get('idleAfter')); return (v > 0 ? v : 8) * 1000; };
+        const layoutOpts = () => ({ side: settings.get('side') === 'left' ? 'left' : 'right' });
+        const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
+        let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
+        settings.onChange((key, v) => { log.info('setting: ' + key + ' = ' + v); kick(); });
         let full = false, grabbing = false, ccuT = 0;
         // each source keeps its own last state: both report the same knob, a change seen by one is not one for the other
         const ccuLast = {}, sigLast = {};
@@ -250,6 +256,7 @@ mgu.run({
         const BTN = { prev: 'ITEM_PREV', next: 'ITEM_NEXT' };
         /** A button was pressed (tap or controller): light it up; the demo or the shown MediaPlayer source follows. */
         function control(key) {
+            if (key === 'settings') { openSettings(); return; }
             flash = { key, at: Date.now() };
             setTimeout(kick, FLASH_MS + 20);             // (the frame without the highlight)
             if (demo) {
@@ -269,6 +276,18 @@ mgu.run({
                 });
             }
             kick();
+        }
+        /**
+         * The settings, drawn over the page by the renderer (kit sheet.js: the knob and touch go to the list until
+         * Fertig); without the renderer the HMI's own settings screen.
+         */
+        function openSettings() {
+            const sh = listSheet(settings, 'Einstellungen', { version: spec.version, words: { Done: 'Fertig', Back: 'Zurück' } });
+            sh.onClose = () => { settingsOpen = false; player.input(Date.now()); log.info('settings: closed'); kick(); };
+            ringOn = false;
+            if (ctx.sheet && ctx.sheet(sh)) { settingsOpen = true; log.info('settings: open'); return; }
+            log.info('settings: the HMI\'s screen (no renderer sheet)');
+            if (ui.open) Promise.resolve(ui.open('SETTINGS')).catch((e) => log.warn('settings: ' + e));
         }
         function openDiag() { longDone = true; diagOn = true; diagShownAt = 0; ringOn = false; log.info('diagnosis: open'); kick(); }
         function closeDiag() { diagOn = false; player.input(Date.now()); log.info('diagnosis: closed'); kick(); }
@@ -301,6 +320,7 @@ mgu.run({
          */
         function onInput(ev, direct) {
             if (!ev.valid || !(ev.turn || ev.press || ev.release || ev.long || ev.tilt)) return;
+            if (settingsOpen) return;                    // the settings list has the controller
             const now = Date.now();
             let woke = player.input(now);
             if (!direct && woke) sigWokeAt = now;
@@ -323,6 +343,7 @@ mgu.run({
             if (held && !pressWoke && !longDone) openDiag();
             if (act && !woke) {
                 if (ev.turn && ringWas) focusI = Math.max(0, Math.min(BUTTONS.length - 1, focusI + (ev.turn > 0 ? 1 : -1) * Math.min(Math.abs(ev.turn), BUTTONS.length)));
+                if (ev.dir === 'N') { log.info('player: settings (controller pushed up)'); openSettings(); }
                 if (ev.dir === 'W') { log.info('player: back (controller pushed left)'); if (ui.close) Promise.resolve(ui.close('PLAYER')).catch((e) => log.warn('back: ' + e)); }
                 if (ev.release && pressAt && !pressWoke && pressRing && !longDone) control(BUTTONS[focusI]);
             }
@@ -372,6 +393,7 @@ mgu.run({
                 if (diagOn) { if (DIAG_KEYS.indexOf(key) >= 0) diagKey(key); kick(); return; }
                 if (!woke && grabbing) {
                     if (key === 'diag') openDiag();
+                    else if (key === 'settings') openSettings();
                     else if (BUTTONS.indexOf(key) >= 0) { focusI = BUTTONS.indexOf(key); control(key); }
                 }
                 kick();
@@ -389,7 +411,7 @@ mgu.run({
             const pl = lastPl, m = lastModel;
             if (!pl || !m || !m.hasTrack || !(m.totalMs > 0)) return null;
             const s = pl.scale || 1, sx = x * s + (pl.ox || 0), sy = y * s + (pl.oy || 0);
-            const L = P.layout(pl.w, pl.h, false);
+            const L = P.layout(pl.w, pl.h, false, layoutOpts());
             const f = down ? P.barHit(L, sx, sy) : P.barFrac(L, sx);
             return f === null ? null : Math.round(f * m.totalMs);
         }
@@ -402,7 +424,7 @@ mgu.run({
         if (ctx.onTouch) ctx.onTouch((phase, x, y) => {
             const now = Date.now();
             if (phase === 1) {
-                if (diagOn || !grabbing || player.step(now).idle > 0) return false;
+                if (diagOn || settingsOpen || !grabbing || player.step(now).idle > 0) return false;
                 const ms = barMs(x, y, true);
                 if (ms === null) return false;
                 player.input(now); ringOn = false;
@@ -444,10 +466,11 @@ mgu.run({
             const isFull = !!(pl && pl.full);
             if (isFull !== full) { full = isFull; log.info('player drawing: ' + (full ? 'GPU full screen' : 'software / standard')); }
             const now = Date.now();
-            player.setIdleEnabled(full && idleWanted() && !diagOn, now);
+            player.setIdleEnabled(full && idleWanted() && !diagOn && !settingsOpen, now);
+            player.idleMs = idleAfterMs();
             const w = full ? pl.w : W, h = full ? pl.h : H;
             if (diagOn) return renderDiag(cv, pl, w, h, now);
-            const LA = P.layout(w, h, false), LI = P.layout(w, h, true);
+            const lo = layoutOpts(), LA = P.layout(w, h, false, lo), LI = P.layout(w, h, true, lo);
             let m = media.state();
             if (demo && demo.paused() && m.hasTrack && !m.paused) m = Object.assign({}, m, { paused: true });   // at once, not after media's 2 s
             lastPl = isFull ? pl : null; lastModel = m;
@@ -509,7 +532,8 @@ mgu.run({
                 i.pixmaps ? 'Pixmaps ' + i.pixmapSide : 'ohne Pixmaps', i.frontGate ? 'Gate' : ''].filter(Boolean).join(', ');
         };
         const info = { version: spec.version || '?', startedAt, renderer,
-            mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus an' : '') : 'Software (PNG), ohne Ruhemodus') };
+            mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
+                + (layoutOpts().side === 'left' ? ', Knöpfe links' : '') : 'Software (PNG), ohne Ruhemodus') };
         const diagSrc = { media, covers, info, players, probe: null, hmi: null, dir: ctx.dataDir || null, lastWrite: null };
         // the home-tile layouts the car's HMI has (read-only, once per HmiMain3D, 60 s after the start)
         diagSrc.hmi = hmiJob({ dir: diagSrc.dir, log }).start();

@@ -2,16 +2,42 @@
 
 Eine iDrive-7-App (MGU, Zentraldisplay 1920×720), die das gerade laufende Lied modern darstellt:
 
+![Vollbild: Cover links, Titel, Zeitleiste und Knöpfe rechts](docs/screenshots/player.jpg)
+
+| Startbildschirm-Kachel (groß) | Ruhemodus | Bedienelemente links |
+|---|---|---|
+| ![Kachel](docs/screenshots/kachel.jpg) | ![Ruhemodus: nur das Cover](docs/screenshots/player-ruhemodus.jpg) | ![Gespiegelt](docs/screenshots/player-links.jpg) |
+
+<sub>Mit dem Zeichencode der App gerendert (`P.draw`, `tile.draw`), Cover und Lied sind erfunden. Im Auto beschneidet die
+HMI die Kachel und legt ihren Schatten darüber.</sub>
+
 - **Startbildschirm-Kachel „Glas“:** das unscharfe Cover als Fläche, darauf das scharfe Cover, Titel, Interpret und
   eine dünne Zeitleiste mit Zeiten. Keine Knöpfe. Ein Tipp öffnet das Vollbild.
 - **Vollbild für Nachtfahrten:** links das Cover, rechts Titel, Interpret, Album, Zeitleiste und Knöpfe, über einem
-  unscharfen Cover-Hintergrund. Nach 8 s ohne Eingabe folgt der **Ruhemodus**: Alles außer dem Cover blendet aus, der
+  unscharfen Cover-Hintergrund. Nach 8 s ohne Eingabe (einstellbar, abschaltbar) folgt der **Ruhemodus**: Alles außer dem Cover blendet aus, der
   Hintergrund wird dunkler, und die Zeitleiste ist nur noch ein Haarstrich. Jede Eingabe (Tipp, Dreh, Druck) weckt den
   Bildschirm; die erste Eingabe im Ruhemodus weckt nur.
 - **Bedienung im Vollbild** (GPU-Renderer): Tipp auf ⏮ ⏯ ⏭, oder Controller drehen (ein Ring wandert über die drei
   Knöpfe) und drücken. Lang drücken (1 s) öffnet die Diagnose, nach links schieben geht zurück. Jeder Druck leuchtet kurz
   auf. **Spulen:** Finger auf die Zeitleiste und ziehen; der Knopf folgt, die Zeit zeigt das Ziel, beim Loslassen springt
   das Lied dorthin.
+
+## Einstellungen
+
+Auf der Seite ist kein Knopf dafür zu sehen, damit nichts stört. Es gibt zwei unsichtbare Flächen:
+
+- **Tipp in die Ecke oben links** oder **Controller nach oben schieben**: Einstellungen. Die Liste liegt über dem
+  Player; Controller drehen und drücken oder tippen, „Fertig“ schließt sie.
+- **Tipp in die Ecke oben rechts** oder **Controller 1 s gedrückt halten**: Diagnose.
+
+| Einstellung | Werte |
+|---|---|
+| Ruhemodus (nur Cover, wenn unbenutzt) | an (Standard) / aus: Die Bedienelemente bleiben immer sichtbar |
+| Ruhemodus nach | 5 / **8** / 15 / 30 / 60 s (nur bei Ruhemodus an) |
+| Bedienelemente | **Rechts vom Cover** / Links vom Cover (die Seite gespiegelt) |
+| Demo-Daten | **Auto** / Immer / Nie |
+
+Ohne GPU-Renderer öffnet die App stattdessen die Einstellungsliste der HMI.
 
 ## Quellen und Steuerung
 

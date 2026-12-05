@@ -110,6 +110,8 @@ function values(s) {
 /** opts: { version } (the app's, shown at the settings' top) */
 function listSheet(settings, title, opts) {
     const version = opts && opts.version;
+    // opts.words: the app's own words for the sheet's buttons ({ Done, Back }), else the kit's (translated) ones (now-playing patch)
+    const word = (w) => (opts && opts.words && opts.words[w]) || w;
     // the settings offered now (settings.shown: "hidden", "when"); those with one "group" are one row that
     // opens their own list ({ group, items })
     const offered = () => (settings.shown ? settings.schema.filter((s) => settings.shown(s)) : settings.schema.filter((s) => !s.hidden));
@@ -148,7 +150,7 @@ function listSheet(settings, title, opts) {
             // Back (a value list) / Done (the settings): top right
             const bw = 150, bx = W - 40 - bw, by = TOP + 8;
             // (the controller reaches it turning up from the first row: place -1)
-            pill(r, t, bx, by, bw, 46, this.open || this.group ? 'Back' : 'Done', this.controller && (this.open ? this.sub : this.focus) === -1);
+            pill(r, t, bx, by, bw, 46, word(this.open || this.group ? 'Back' : 'Done'), this.controller && (this.open ? this.sub : this.focus) === -1);
             targets.push({ x: bx - 10, y: by - 6, w: bw + 20, h: 58, act: () => this.back() });
             const rects = list(r, t, this.key(), rows, this.open ? this.sub : this.focus, TOP + 74, this.controller);
             rects.forEach((q) => targets.push(Object.assign(q, { act: () => { if (this.open) this.sub = q.i; else this.focus = q.i; return this.choose(); } })));

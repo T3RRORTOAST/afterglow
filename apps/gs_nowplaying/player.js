@@ -11,7 +11,8 @@
  *                                  hl = { focus, pressed }: the button the controller is on (ring) and one
  *                                  just pressed (highlight), by key ('prev', 'play', 'next')
  *
- * The buttons are targets (key prev / play / next / diag). What a press does is main.js's: in the demo
+ * The buttons are targets (key prev / play / next). Two more are invisible, nothing drawn: a tap in the top left
+ * corner (key settings) and in the top right corner (key diag). What a press does is main.js's: in the demo
  * they control the demo songs, with a source from players.js they go to it, with HmiMediaState
  * alone they only light up.
  */
@@ -25,7 +26,6 @@ const ICON = [255, 255, 255, 230];         // .9
 const TRACK = [255, 255, 255, 56];         // .22
 const KNOB_SHADOW = [0, 0, 0, 70];
 const PLAY_FG = [17, 17, 17, 255];
-const DIAG = [255, 255, 255, 128];         // .5
 const HAIR_TRACK = [255, 255, 255, 26];    // .10
 const HAIR_FILL = [255, 255, 255, 140];    // .55
 const EMPTY_SCENE = '#0d0f13';
@@ -35,10 +35,14 @@ const PRESS_PLAY = [255, 255, 255, 90];    // the halo round the play button jus
 
 /* ---------- layout ---------- */
 
-/** Scene layout for a w x h page; k = h / 720 (measures of vollbild.html x2). */
-function layout(w, h, idle) {
+/**
+ * Scene layout for a w x h page; k = h / 720 (measures of vollbild.html x2). opts.side: where the controls
+ * are, 'right' of the cover (default) or 'left' of it (the cover then on the right; the page mirrored).
+ */
+function layout(w, h, idle, opts) {
     const k = h / 720;
-    const tx = 840 * k, maxW = w - 180 * k - tx;
+    const left = !!(opts && opts.side === 'left');
+    const tx = left ? 180 * k : 840 * k, maxW = left ? w - 840 * k - tx : w - 180 * k - tx;
     const titleY = 140 * k + 52 * k, artistY = titleY + 46 * k, albumY = artistY + 36 * k;
     const bar = { x: tx, y: albumY + 88 * k, w: maxW, h: 8 * k };
     const timesY = bar.y + bar.h + 36 * k;
@@ -47,15 +51,15 @@ function layout(w, h, idle) {
     // play's left edge sits 2 x 34k (the mockup's gap) right of prev's 44k-wide icon
     const play = prev + 22 * k + 34 * k * 2 + r, next = play + (play - prev);
     const L = {
-        key: (idle ? 'idle-' : 'awake-') + w + 'x' + h,
-        w, h, k,
+        key: (idle ? 'idle-' : 'awake-') + (left ? 'left-' : '') + w + 'x' + h,
+        w, h, k, side: left ? 'left' : 'right',
         bright: idle ? 0.32 : 0.5,
         sat: idle ? 1.4 : 1.5,
         vignette: 0.45,
         bottomShade: 0,
         cover: idle
             ? { x: (w - 560 * k) / 2, y: (h - 560 * k) / 2, size: 560 * k, r: 24 * k }
-            : { x: 192 * k, y: (h - 536 * k) / 2, size: 536 * k, r: 20 * k },
+            : { x: left ? w - 192 * k - 536 * k : 192 * k, y: (h - 536 * k) / 2, size: 536 * k, r: 20 * k },
         shadow: idle ? { dy: 48 * k, blur: 140 * k, alpha: 0.7 } : { dy: 40 * k, blur: 100 * k, alpha: 0.6 },
         // overlay (player.js only); the same in both layouts, so draw() takes either
         text: { x: tx, maxW, titleY, artistY, albumY, titleSize: 52 * k, artistSize: 30 * k, albumSize: 24 * k },
@@ -63,7 +67,10 @@ function layout(w, h, idle) {
         knobR: 12 * k,
         timesY, timesSize: 22 * k,
         buttons: { y: by, r, prev, play, next, icon: 34 * k },
-        diag: { x: w - 150 * k, y: 40 * k, size: 56 * k },
+        // invisible corners (no icon on the page): top right the diagnosis, top left the settings; above the
+        // cover and the title on either side
+        diag: { x: w - 200 * k, y: 0, w: 200 * k, h: 140 * k },
+        gear: { x: 0, y: 0, w: 200 * k, h: 140 * k },
         hair: { y: h - 3 * k, h: 3 * k },
     };
     return L;
@@ -239,11 +246,8 @@ function overlay(rec, L, model, hl) {
     playButton(rec, B.play, B.y, B.r, !!(model && model.hasTrack && !model.paused), k);
     skipIcon(rec, B.next, B.y, B.icon, 1);
     highlight(rec, L, hl, false);
-    // diagnosis: ring + 'i'
-    const D = L.diag, c = D.size / 2;
-    rec.strokeRoundRect(D.x + 1.5 * k, D.y + 1.5 * k, D.size - 3 * k, D.size - 3 * k, c - 1.5 * k, 3 * k, DIAG);
-    rec.text('i', D.x + c, D.y + c + 10 * k, 28 * k, DIAG, { font: 'np_bold', literal: true, align: 'center' });
 }
+
 
 function hairline(rec, L, model) {
     const H = L.hair;
@@ -279,7 +283,8 @@ function draw(rec, L, model, st, ids, actions, hl) {
     rec.target(B.prev - r, B.y - r, 2 * r, 2 * r, press('prev'), 'prev', r);
     rec.target(B.play - r, B.y - r, 2 * r, 2 * r, press('play'), 'play', r);
     rec.target(B.next - r, B.y - r, 2 * r, 2 * r, press('next'), 'next', r);
-    rec.target(L.diag.x, L.diag.y, L.diag.size, L.diag.size, press('diag'), 'diag', L.diag.size / 2);
+    rec.target(L.diag.x, L.diag.y, L.diag.w, L.diag.h, press('diag'), 'diag');
+    rec.target(L.gear.x, L.gear.y, L.gear.w, L.gear.h, press('settings'), 'settings');
 }
 
 /**

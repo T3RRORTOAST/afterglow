@@ -1,8 +1,8 @@
 {
   "id": "gs_nowplaying",
   "title": "Now Playing",
-  "description": "Zeigt das laufende Lied (Bluetooth und alles, was die HMI als Medium führt): Startbildschirm-Kachel mit Cover und Zeitleiste, Vollbild mit unscharfem Cover-Hintergrund und Ruhemodus für Nachtfahrten. Nur Anzeige, keine Steuerung.",
-  "version": "0.2.2",
+  "description": "Zeigt das laufende Lied (Bluetooth und alles, was die HMI als Medium führt): Startbildschirm-Kachel mit Cover und Zeitleiste, Vollbild mit unscharfem Cover-Hintergrund und Ruhemodus für Nachtfahrten. Wiedergabe/Pause, Lied vor/zurück und Spulen; Einstellungen im Player (Zahnrad).",
+  "version": "0.3.0",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -60,7 +60,7 @@
     }
   },
   "startWidget": {
-    "comment": "Glas-Kachel. Das Bild geht in BackgroundImage1; die HMI skaliert es auf die große Kachel, schneidet etwa 5 % jedes Rands ab und legt oben und unten einen eigenen dunklen Schatten darüber (Foto G23, 2026-12-05). safe = [x, oben, unten]: der Inhalt bleibt außerhalb davon.",
+    "comment": "Glas-Kachel. Das Bild geht in BackgroundImage1; die HMI skaliert es auf die große Kachel, schneidet seitlich etwa 9 % und oben/unten etwa 8 % ab und legt oben und unten einen eigenen dunklen Schatten darüber (Fotos G23, 2026-12-05). safe = [x, oben, unten]: der Inhalt bleibt außerhalb davon.",
     "name": "Now Playing",
     "layout": "LT_Table_OnlineApps_DriveRecorderWidget",
     "image": "BackgroundImage1",
@@ -70,9 +70,9 @@
       256
     ],
     "safe": [
-      0.09,
+      0.13,
       0.2,
-      0.16
+      0.19
     ],
     "unicodeText": true,
     "cells": {
@@ -116,6 +116,45 @@
   ],
   "settings": [
     {
+      "key": "idle",
+      "label": "Ruhemodus (nur Cover, wenn unbenutzt)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "idleAfter",
+      "label": "Ruhemodus nach",
+      "type": "number",
+      "steps": [
+        5,
+        8,
+        15,
+        30,
+        60
+      ],
+      "unit": "s",
+      "default": 8,
+      "when": {
+        "idle": true
+      }
+    },
+    {
+      "key": "side",
+      "label": "Bedienelemente",
+      "type": "choice",
+      "default": "right",
+      "options": [
+        [
+          "right",
+          "Rechts vom Cover"
+        ],
+        [
+          "left",
+          "Links vom Cover"
+        ]
+      ]
+    },
+    {
       "key": "demo",
       "label": "Demo-Daten",
       "type": "choice",
@@ -134,12 +173,6 @@
           "Nie"
         ]
       ]
-    },
-    {
-      "key": "idle",
-      "label": "Ruhemodus",
-      "type": "bool",
-      "default": true
     }
   ]
 }

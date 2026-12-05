@@ -39,7 +39,7 @@ test('draw: Vorschauen wach und ruhend, Ziele angemeldet', () => {
     for (const [name, idle] of [['player-awake', 0], ['player-idle', 1]]) {
         const rec = new Recorder(1920, 720);
         P.draw(rec, A, model, { idle, xfade: null, animating: false }, ids, { press: (k) => pressed.push(k) });
-        assert.deepStrictEqual(rec.targets.map((t) => t.key).sort(), ['diag', 'next', 'play', 'prev']);
+        assert.deepStrictEqual(rec.targets.map((t) => t.key).sort(), ['diag', 'next', 'play', 'prev', 'settings']);
         const cv = new Canvas(1920, 720); play(rec.words(), cv); writePreview(name, cv);
     }
     void I;
@@ -78,7 +78,7 @@ test('layout: Maße aus dem Plan, Schlüssel, Haarstrich', () => {
     assert.ok(A.buttons.prev < A.buttons.play && A.buttons.play < A.buttons.next);
     assert.strictEqual(A.buttons.next - A.buttons.play, A.buttons.play - A.buttons.prev);
     assert.strictEqual(A.buttons.r, 52);
-    assert.deepStrictEqual(A.diag, { x: 1770, y: 40, size: 56 });
+    assert.deepStrictEqual(A.diag, { x: 1720, y: 0, w: 200, h: 140 }); assert.deepStrictEqual(A.gear, { x: 0, y: 0, w: 200, h: 140 });
     assert.deepStrictEqual(I.hair, { y: 717, h: 3 });
     assert.ok(A.hair && A.hair.h === 3, 'draw takes either layout');
     // the whole block stays inside the screen at the software size too
@@ -157,7 +157,8 @@ test('draw: Texte, Zeiten, Pause/Play-Symbol', () => {
     let rec = spyRec(1920, 720);
     P.draw(rec, A, model, { idle: 0, xfade: null, animating: false }, ids, { press: () => {} });
     const t = texts(rec);
-    ['Ölspur im Regen', 'Ännchen & die Söhne', 'Grauzone', '1:34', '4:10', 'i'].forEach((s) => assert.ok(t.indexOf(s) >= 0, s));
+    assert.ok(t.indexOf('i') < 0, 'no visible diagnosis button');
+    ['Ölspur im Regen', 'Ännchen & die Söhne', 'Grauzone', '1:34', '4:10'].forEach((s) => assert.ok(t.indexOf(s) >= 0, s));
     rec.log.filter((e) => e[0] === 'text').forEach((e) => assert.ok(e[1][5] && e[1][5].literal === true && /^np_/.test(e[1][5].font)));
     const quadsPlaying = rec.log.filter((e) => e[0] === 'quad').length;
     rec = spyRec(1920, 720);
@@ -181,7 +182,7 @@ test('draw: ohne Lied Hinweis statt Titel, ohne Leiste; Ziele bleiben', () => {
     assert.ok(texts(rec).indexOf('Keine Wiedergabe') >= 0);
     assert.ok(!rec.log.some((e) => e[0] === 'roundRect' && e[1][1] === A.bar.y), 'no bar');
     assert.ok(!texts(rec).some((s) => /\d:\d\d/.test(s)), 'no times');
-    assert.deepStrictEqual(rec.targets.map((x) => x.key).sort(), ['diag', 'next', 'play', 'prev']);
+    assert.deepStrictEqual(rec.targets.map((x) => x.key).sort(), ['diag', 'next', 'play', 'prev', 'settings']);
     rec = spyRec(1920, 720);
     P.draw(rec, A, Object.assign({}, none, { iface: 'missing' }), { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, { press: () => {} });
     assert.ok(texts(rec).indexOf('Keine Daten') >= 0);
@@ -193,7 +194,7 @@ test('draw: Ziele im Ruhemodus, Kreis um Wiedergabe, ohne actions kein Absturz',
     const pl = rec.targets.find((t) => t.key === 'play');
     assert.strictEqual(pl.r, A.buttons.r); assert.strictEqual(pl.w, 2 * A.buttons.r);
     assert.strictEqual(pl.x + pl.w / 2, A.buttons.play); assert.strictEqual(pl.y + pl.h / 2, A.buttons.y);
-    const d = rec.targets.find((t) => t.key === 'diag'); assert.deepStrictEqual([d.x, d.y, d.w, d.h], [A.diag.x, A.diag.y, A.diag.size, A.diag.size]);
+    const d = rec.targets.find((t) => t.key === 'diag'); assert.deepStrictEqual([d.x, d.y, d.w, d.h], [A.diag.x, A.diag.y, A.diag.w, A.diag.h]);
     rec.targets.forEach((t) => t.run());
 });
 test('draw: Vorschau Softwaregröße 1600x520 und Überblendung', () => {
