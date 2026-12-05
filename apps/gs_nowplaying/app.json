@@ -14,6 +14,10 @@
       "playerMetadata": "rs",
       "trackProgress": "rs",
       "coverArt": "rs"
+    },
+    "de.bmw.infotainment.controlelements.FrontCCU": {
+      "_optional": "Drehgeber: weckt das Vollbild aus dem Ruhemodus (nur lesend)",
+      "statusRotaryEncoderState": "rs"
     }
   },
   "startWidget": {
@@ -22,23 +26,82 @@
     "layout": "LT_Table_OnlineApps_DriveRecorderWidget",
     "image": "BackgroundImage1",
     "scale": 2,
-    "size": [384, 256],
-    "safe": [0.07, 0.14],
+    "size": [
+      384,
+      256
+    ],
+    "safe": [
+      0.07,
+      0.14
+    ],
     "cells": {
-      "Title": ["", "Text"],
-      "ErrorInfo": [false, "Bool"],
-      "background": [true, "Bool"],
-      "ProgressbarVisible": [false, "Bool"],
-      "TextRecordings": ["", "Text"]
+      "Title": [
+        "",
+        "Text"
+      ],
+      "ErrorInfo": [
+        false,
+        "Bool"
+      ],
+      "background": [
+        true,
+        "Bool"
+      ],
+      "ProgressbarVisible": [
+        false,
+        "Bool"
+      ],
+      "TextRecordings": [
+        "",
+        "Text"
+      ]
     }
   },
   "screens": [
-    { "name": "PLAYER", "kind": "canvas", "title": "Now Playing", "chrome": false },
-    { "name": "DIAG", "kind": "canvas", "title": "Diagnose" }
+    {
+      "name": "PLAYER",
+      "kind": "canvas",
+      "title": "Now Playing",
+      "chrome": false,
+      "buttons": [
+        [
+          "BTN_DIAG",
+          "Diagnose"
+        ]
+      ]
+    },
+    {
+      "name": "DIAG",
+      "kind": "canvas",
+      "title": "Diagnose"
+    }
   ],
   "settings": [
-    {"key": "demo", "label": "Demo-Daten", "type": "choice", "default": "auto",
-     "options": [["auto", "Auto"], ["on", "Immer"], ["off", "Nie"]]},
-    {"key": "idle", "label": "Ruhemodus", "type": "bool", "default": true}
+    {
+      "key": "demo",
+      "label": "Demo-Daten",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto"
+        ],
+        [
+          "on",
+          "Immer"
+        ],
+        [
+          "off",
+          "Nie"
+        ]
+      ]
+    },
+    {
+      "key": "idle",
+      "label": "Ruhemodus",
+      "type": "bool",
+      "default": true
+    }
   ]
 }

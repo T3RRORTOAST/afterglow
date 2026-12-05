@@ -4,6 +4,7 @@ const path = require('path');
 const { test, assert, APP, ROOT } = require('./h');
 
 const IFACE = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
+const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
 
 test('app.json: Kennung, Bildschirme, Kachel', () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
@@ -14,9 +15,11 @@ test('app.json: Kennung, Bildschirme, Kachel', () => {
     assert.strictEqual(spec.startWidget.layout, 'LT_Table_OnlineApps_DriveRecorderWidget');
     assert.strictEqual(spec.startWidget.image, 'BackgroundImage1');
 });
-test('app.json: nur HmiMediaState, nur lesend', () => {
+test('app.json: nur HmiMediaState und Drehgeber, nur lesend', () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE]);
+    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU]);
+    assert.deepStrictEqual(Object.keys(spec.signals[CCU]).sort(), ['_optional', 'statusRotaryEncoderState']);
+    assert.strictEqual(spec.signals[CCU].statusRotaryEncoderState, 'rs');
     const s = spec.signals[IFACE];
     assert.deepStrictEqual(Object.keys(s).sort(), ['_instances', '_optional', 'coverArt', 'playerMetadata', 'trackProgress']);
     assert.strictEqual(s._instances, 'HMI_CID');
