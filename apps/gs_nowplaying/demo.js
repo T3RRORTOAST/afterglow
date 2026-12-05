@@ -6,6 +6,10 @@
  * HmiMediaState-shaped values), so parsing, cover chunks, pause detection and rear-sink filtering all run.
  * Each song plays 25 s, starting 25 s before its end. Song 2 pauses from its 10th to its 16th second,
  * song 3 has no cover (totalSize 0).
+ *
+ * The demo can be controlled (the full-screen buttons in the emulator): prev() / next() switch to the
+ * start of the previous / next song, toggle() pauses and resumes, seek(sec) jumps within the song. Only the demo: the
+ * real source (HmiMediaState) is display only.
  */
 const { Canvas } = require('./kit/canvas');
 
@@ -46,13 +50,6 @@ function coverPng(i) {
     return pngCache[i];
 }
 
-/** Seconds of the song played at demo second `local` (song 2 stands still during its pause). */
-function played(song, local) {
-    if (!song.pause) return local;
-    const a = song.pause[0], b = song.pause[1];
-    return local < a ? local : local < b ? a : local - (b - a);
-}
-
 function sendCover(media, i) {
     const song = SONGS[i];
     if (!song.cover) {
@@ -71,41 +68,88 @@ function sendCover(media, i) {
 
 /**
  * Start the demo source. opts: { setInterval, clearInterval, now } (defaults: the globals and Date.now).
- * -> { stop() }
+ * -> { stop(), prev(), next(), toggle(), paused(), seek(sec) }
  */
 function startDemo(media, opts) {
     const o = opts || {};
     const now = typeof o.now === 'function' ? o.now : Date.now;
     const setI = typeof o.setInterval === 'function' ? o.setInterval : setInterval;
     const clearI = typeof o.clearInterval === 'function' ? o.clearInterval : clearInterval;
-    const t0 = now();
+    // the song playing: index, position in it (s) at `at`, a built-in pause still to stand (s), user pause
+    const st = { i: 0, pos: 0, at: now(), hold: 0, pauseUsed: false, running: true };
     let cur = -1, stopped = false;
     media.source = 'demo';
     media.iface = 'ok';
+    const n = SONGS.length;
+    /** each song starts SONG_MS before its end */
+    const startOf = (i) => SONGS[i].total - SONG_MS / 1000;
+    function begin(i) {
+        st.i = ((i % n) + n) % n; st.pos = startOf(st.i); st.hold = 0; st.pauseUsed = false; st.at = now();
+    }
+    /** the position up to now: plays while running, stands in the song's built-in pause, then the next song */
+    function advance() {
+        const t = now();
+        let dt = st.running ? Math.max(0, t - st.at) / 1000 : 0;
+        st.at = t;
+        while (dt > 0) {
+            const song = SONGS[st.i];
+            const pauseAt = song.pause && !st.pauseUsed ? startOf(st.i) + song.pause[0] : null;
+            if (st.hold > 0) { const use = Math.min(st.hold, dt); st.hold -= use; dt -= use; continue; }
+            if (pauseAt !== null && st.pos <= pauseAt && st.pos + dt >= pauseAt) {
+                dt -= pauseAt - st.pos; st.pos = pauseAt; st.pauseUsed = true; st.hold = song.pause[1] - song.pause[0];
+                continue;
+            }
+            if (st.pos + dt < song.total) { st.pos += dt; dt = 0; break; }
+            dt -= song.total - st.pos;
+            begin(st.i + 1); st.at = t;
+        }
+    }
 
     function tick() {
         if (stopped) return;
-        const el = Math.max(0, now() - t0);
-        const i = Math.floor(el / SONG_MS) % SONGS.length;
-        const song = SONGS[i];
-        if (i !== cur) {
-            cur = i;
+        advance();
+        const song = SONGS[st.i];
+        if (st.i !== cur) {
+            cur = st.i;
             media.onMeta({ firstLineText: song.artist, firstLineType: 1, secondLineText: song.title, secondLineType: 3,
                 threeRowText: song.album, uiType: 0, trackId: song.trackId });
-            sendCover(media, i);
+            sendCover(media, st.i);
         }
-        const local = (el % SONG_MS) / 1000;
-        const elapsed = Math.min(song.total, Math.floor(song.total - SONG_MS / 1000 + played(song, local)));
-        media.onProgress({ elapsed, total: song.total, hasProgress: true });
+        media.onProgress({ elapsed: Math.min(song.total, Math.floor(st.pos)), total: song.total, hasProgress: true });
     }
 
+    begin(0);
     tick();
     const handle = setI(tick, TICK_MS);
+    function jump(i) { advance(); const running = st.running; begin(i); st.running = running; tick(); }
     return {
         stop() {
             if (stopped) return;
             stopped = true;
             clearI(handle);
+        },
+        /** the start of the previous song */
+        prev() { jump(st.i - 1); },
+        /** the start of the next song */
+        next() { jump(st.i + 1); },
+        /** pause / resume; -> paused now */
+        toggle() {
+            advance();
+            st.running = !st.running;
+            st.at = now();
+            tick();
+            return !st.running;
+        },
+        paused: () => !st.running,
+        /** to second `sec` of the song playing (clamped to the song); a built-in pause not reached yet still comes */
+        seek(sec) {
+            advance();
+            const song = SONGS[st.i];
+            st.pos = Math.max(0, Math.min(song.total - 1, Number(sec) || 0));
+            st.hold = 0;
+            if (song.pause) st.pauseUsed = st.pos > startOf(st.i) + song.pause[0];
+            st.at = now();
+            tick();
         },
     };
 }

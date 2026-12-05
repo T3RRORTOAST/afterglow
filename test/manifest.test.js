@@ -15,17 +15,39 @@ test('app.json: Kennung, Bildschirme, Kachel', () => {
     assert.strictEqual(spec.startWidget.layout, 'LT_Table_OnlineApps_DriveRecorderWidget');
     assert.strictEqual(spec.startWidget.image, 'BackgroundImage1');
 });
-test('app.json: nur HmiMediaState und Drehgeber, nur lesend', () => {
+test('app.json: HmiMediaState und Drehgeber unverändert, dazu genau die Probe-Interfaces, alles nur lesend', () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU]);
+    const { TARGETS } = require(path.join(APP, 'probe.js'));
+    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU].concat(TARGETS.map((t) => t.iface)));
+    // what main.js reads, exactly as before
     assert.deepStrictEqual(Object.keys(spec.signals[CCU]).sort(), ['_optional', 'statusRotaryEncoderState']);
     assert.strictEqual(spec.signals[CCU].statusRotaryEncoderState, 'rs');
     const s = spec.signals[IFACE];
     assert.deepStrictEqual(Object.keys(s).sort(), ['_instances', '_optional', 'coverArt', 'playerMetadata', 'trackProgress']);
     assert.strictEqual(s._instances, 'HMI_CID');
     ['coverArt', 'playerMetadata', 'trackProgress'].forEach((k) => assert.strictEqual(s[k], 'rs'));
+    // the probe's interfaces: what probe.js subscribes, nothing more
+    TARGETS.forEach((t) => {
+        const e = spec.signals[t.iface];
+        const inst = t.instances === '*' ? '*' : t.instances.length === 1 ? t.instances[0] : t.instances;
+        assert.deepStrictEqual(e._instances, inst, t.iface);
+        const fields = {};
+        Object.keys(e).filter((k) => k.charAt(0) !== '_').forEach((k) => { fields[k] = e[k]; });
+        assert.deepStrictEqual(fields, t.fields, t.iface);
+    });
+    // every interface: an object (never "*", which would grant every method and setter), optional, read only
+    Object.keys(spec.signals).forEach((i) => {
+        const e = spec.signals[i];
+        assert.ok(e && typeof e === 'object' && !Array.isArray(e), i + ': must be an object, not "*"');
+        assert.ok(typeof e._optional === 'string' && e._optional.length > 0, i + ': _optional (a unit without it still runs the app)');
+        Object.keys(e).forEach((k) => {
+            assert.ok(['_methods', '_broadcasts'].indexOf(k) < 0, i + ': ' + k + ' not allowed (read only)');
+            if (k.charAt(0) === '_') { assert.ok(['_optional', '_instances'].indexOf(k) >= 0, i + ': unknown ' + k); return; }
+            assert.ok(/^(r|s|rs)$/.test(e[k]), i + '.' + k + ': ' + e[k] + ' (only r / s)');
+        });
+    });
 });
-test('kein CarPlay, kein MediaPlayer im App-Code', () => {
+test('CarPlay und MediaPlayer nur in probe.js (Diagnose) und app.json', () => {
     const hits = [];
     const walk = (dir) => fs.readdirSync(dir).forEach((f) => {
         const p = path.join(dir, f);
@@ -35,7 +57,12 @@ test('kein CarPlay, kein MediaPlayer im App-Code', () => {
         if (/CarPlay|MediaPlayer/.test(src)) hits.push(path.relative(APP, p));
     });
     walk(APP);
-    assert.deepStrictEqual(hits, []);
+    assert.deepStrictEqual(hits.sort(), ['app.json', 'probe.js']);
+});
+test('probe.js: nur watch(), kein Methodenaufruf, kein Schreiben', () => {
+    const src = fs.readFileSync(path.join(APP, 'probe.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    ['callMethod', 'setValue', 'getValue', 'subscribe(', 'buildProxy', 'loadConfig', 'signals.set', 'signals.call', 'signals.proxy', 'signals.on', 'writeFile', 'appendFile', 'unlink', 'child_process']
+        .forEach((w) => assert.ok(src.indexOf(w) < 0, 'probe.js uses ' + w));
 });
 test('mgu-repo.json: Renderer und Controller-Gate', () => {
     const repo = JSON.parse(fs.readFileSync(path.join(ROOT, 'mgu-repo.json'), 'utf8'));

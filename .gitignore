@@ -3,3 +3,9 @@ preview/
 node_modules/
 .DS_Store
 __pycache__/
+# BMW's SDK: the head unit puts its donor's oap-sdk here before the build (mgu-repo.json "sdk"); locally a placeholder
+oap-sdk/
+# build packages and local tool files
+*.mgu
+*.tgz
+.claude/

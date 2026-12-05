@@ -34,8 +34,12 @@
  * along the page tabs and then the bar buttons, press opens the tab or presses the button.
  * Sheets (sheet.js: the settings, cards) are drawn over the page and take the controller and
  * touch while open (a finger drags their lists); push left goes back. Doom ("chrome": false)
- * keeps the upstream dialect. Should the renderer's foreground gate not have the app in front
- * while its screen shows, the app draws in the HMI's own image meanwhile (blocked).
+ * keeps the upstream dialect; a "chrome": false screen with "pixmaps": true (app.json) asks for
+ * mgu-render/1 and has its pixel images sent as pixmaps there (renderd.js; upstream again where the
+ * renderer offers none), and "controller": "app" leaves the held controller to the app's own
+ * ctx.controller.onInput where the kit runs the screen (taps on the page's targets stay the kit's).
+ * Should the renderer's foreground gate not have the app in front while its screen shows, the app
+ * draws in the HMI's own image meanwhile (blocked).
  */
 const { Recorder, play } = require('./record');
 const { Canvas } = require('./canvas');
@@ -101,6 +105,7 @@ class Display {
         const canvasScreens = (spec.screens || []).filter((s) => s.kind === 'canvas');
         this.screen = canvasScreens[0] || null;
         if (!this.screen) return;
+        this.ccuApp = this.screen.controller === 'app';
         this.ui.onVisible((name, v) => {
             if (name === 'SETTINGS') { this._syncVisible(); if (!v) this._lost(); return; }
             if (name !== this.screen.name) return;
@@ -159,9 +164,11 @@ class Display {
     }
 
     _startGpu(file) {
-        // mgu-render/1 for every app that draws no pixel images (Doom: "chrome": false)
-        const native = this.screen.chrome !== false && process.env.MGU_RENDERD_PROTO !== 'upstream';
-        const gpu = this.gpu = new RenderClient(this.spec.id, this.log, Object.assign({ native }, file ? { file } : {}));
+        // mgu-render/1 for every app that draws no pixel images (Doom: "chrome": false), and for a "chrome": false screen
+        // with "pixmaps": true: its pixel images go up as pixmaps there (renderd.js; upstream where the renderer has none)
+        const pixmaps = this.screen.pixmaps === true;
+        const native = (this.screen.chrome !== false || pixmaps) && process.env.MGU_RENDERD_PROTO !== 'upstream';
+        const gpu = this.gpu = new RenderClient(this.spec.id, this.log, Object.assign({ native, pixmaps: native && pixmaps }, file ? { file } : {}));
         gpu.on('ready', () => { if (this.gpu !== gpu) return; this._place(); this._syncVisible(); this._grab(); });
         gpu.on('tick', () => { if (this.gpu === gpu) { this.tickT = Date.now(); this.tickHandlers.forEach((fn) => fn()); } });
         gpu.on('close', () => { if (this.gpu === gpu) { clearTimeout(this.frontTimer); this.blocked = false; this._lost(); } });
@@ -185,7 +192,9 @@ class Display {
                 this._lost();                       // (shows the HMI's bar again)
             }, 1500);
         });
-        gpu.on('ccu', (v) => { if (this.gpu !== gpu) return; if (this.onCcu && !this.own()) this.onCcu(v); else this._ccu(v); });
+        // "controller": "app" (app.json screen): the app's ctx.controller.onInput has the controller where the kit runs
+        // the screen too (it moves its own focus and goes back itself); a sheet over the page still takes it here
+        gpu.on('ccu', (v) => { if (this.gpu !== gpu) return; if (this.onCcu && (!this.own() || (this.ccuApp && !this.sheet))) this.onCcu(v); else this._ccu(v); });
         gpu.on('touch', (phase, x, y) => { if (this.gpu === gpu) this._touch(phase, x, y); });
         // the HMI was touched outside the tabs: shown again unless that left the screen
         gpu.on('closed', () => setTimeout(() => { if (this.gpu === gpu) this._syncVisible(); }, 700));
@@ -414,6 +423,17 @@ class Display {
      */
     _touch(phase, x, y) {
         const inside = (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+        // the app takes a gesture (ctx.onTouch returned true on its down): all its phases go there (now-playing patch)
+        if (this.own() && this.onTouch && !this.sheet && (phase === 1 || this.appGesture)) {
+            let took = false;
+            try { took = this.onTouch(phase, x, y) === true; } catch (e) { this.log.error('touch', e); }
+            if (phase === 1) this.appGesture = took;
+            if (this.appGesture) {
+                if (phase === 3) this.appGesture = false;
+                this.ownDown = null; this.downAt = null; this.dragging = false;
+                return;
+            }
+        }
         if (this.own()) {
             const pl = this.place, sx = x * pl.scale + pl.ox, sy = y * pl.scale + pl.oy;
             const bar = sy >= pl.h - this.barH() ? this.buttons().find((b) => sx >= b.x - this.barOff - pl.x && sx < b.x - this.barOff - pl.x + b.w) : null;
@@ -477,7 +497,9 @@ class Display {
         const W = pl.w, hx = HMI.left - pl.x, by = pl.h - this.barH();
         if (this.own()) {
             // header (tabs), page and the slim bar: the back column and the status corner stay the HMI's
-            this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: pl.h - this.headH() }].map(logical));
+            // (no header - "chrome": false - no empty rect for it)
+            this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: pl.h - this.headH() }]
+                .filter((q) => q.w > 0 && q.h > 0).map(logical));
             return;
         }
         if (!this.onTab || this.tabs.length < 2) { this.gpu.claim([]); return; }

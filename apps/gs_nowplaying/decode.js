@@ -44,7 +44,7 @@ function decode(bytes) {
 
 let jpeg = null;
 function decodeJpeg(bytes) {
-    if (!jpeg) jpeg = require('./vendor/jpeg-js/decoder');
+    if (!jpeg) jpeg = require('./jpeg_decoder')   // (top level: build.py packs sub-folders into .pack files);
     let r;
     try {
         r = jpeg(bytes, JPEG_OPTS);

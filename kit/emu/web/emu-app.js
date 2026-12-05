@@ -39,7 +39,8 @@ try { gfxMod = await import('./gfx/mgu-gfx.js'); await newGfx(null); } catch (e)
 /* ---------------- WebSocket ---------------- */
 let ws = null;
 const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
-const S = { app: null, spec: null, values: {}, stack: [], closed: false, status: 'connecting', conn: { on: false }, focus: null, sig: null };
+// home: the last HMI action was HOME (a closed app shows the HMI's home with its widgets, not the app picker)
+const S = { app: null, spec: null, values: {}, stack: [], closed: false, home: false, status: 'connecting', conn: { on: false }, focus: null, sig: null };
 // what arrived from the app (for the stats and "renderer not built")
 const rx = { frames: 0, msgs: 0, bytes: 0, types: {}, sawFrame: false, feedErr: null };
 const NAMES = { 1: 'HELLO', 2: 'PLACE', 3: 'SHOW', 4: 'ATLAS', 5: 'RAMP', 6: 'LAYER', 7: 'FRAME', 8: 'DROP_LAYER', 9: 'IMAGE/CLAIM', 10: 'GRAB/IMAGE', 11: 'DROP_IMAGE', 12: 'FPS', 13: 'VIDEO', 14: 'DROP_VIDEO',
@@ -95,7 +96,7 @@ function onText(m) {
     if (m.bg) { const b = $('#bgimg'); b.src = '/bg?' + Date.now(); b.hidden = false; }
     $('#log').replaceChildren();
     break;
-  case 'spec': S.spec = m.spec; S.values = m.values || {}; S.app = m.spec.id; $('#app').value = m.spec.id; P.busy = null; picker(); buildSettings(); renderHmi(); $('#version').textContent = m.spec.title + ' ' + m.spec.version; break;
+  case 'spec': S.spec = m.spec; S.values = m.values || {}; S.app = m.spec.id; $('#app').value = m.spec.id; P.busy = null; layoutHome(); picker(); buildSettings(); renderHmi(); $('#version').textContent = m.spec.title + ' ' + m.spec.version; break;
   case 'settings': S.values = m.values; syncSettings(); break;
   case 'status': setStatus(m.s, m.text); break;
   case 'reset':
@@ -106,7 +107,13 @@ function onText(m) {
     break;
   case 'log': addLog(m.lines); break;
   case 'conn': S.conn = m; break;
-  case 'screens': S.stack = m.stack; S.closed = !!m.closed; renderHmi(); picker(); break;
+  case 'screens': S.stack = m.stack; S.closed = !!m.closed; if (m.home !== undefined) S.home = !!m.home; renderHmi(); picker(); break;
+  case 'widget':
+    if (m.reset) { HV.png = {}; HV.cells = {}; }
+    Object.entries(m.png || {}).forEach(([k, v]) => { if (v) HV.png[k] = v; else delete HV.png[k]; });
+    if (m.cells) HV.cells = m.cells;
+    renderHome();
+    break;
   case 'focus': S.focus = m.id; renderHmi(); break;
   case 'soft': { const s = $('#soft'); if (m.png) { s.src = 'data:image/png;base64,' + m.png; s.hidden = false; } else { s.hidden = true; s.removeAttribute('src'); } break; }
   case 'sigmode': S.sig = m; syncSignals(); break;
@@ -189,7 +196,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 let down = null;
 const at = (e) => { const r = stage.getBoundingClientRect(); return { x: Math.round((e.clientX - r.left) * W / r.width), y: Math.round((e.clientY - r.top) * H / r.height) }; };
 stage.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || e.target.closest('button, #picker')) return;
+  // (the picker's tiles and the home screen's handle their own taps; the HMI's strip and column over them are touch)
+  if (e.button !== 0 || e.target.closest('button, .pk-body, #home')) return;
   try { stage.setPointerCapture(e.pointerId); } catch (x) { /* a pointer already gone */ }
   stage.focus({ preventScroll: true });
   down = e.pointerId;
@@ -212,7 +220,7 @@ stage.addEventListener('wheel', (e) => {
   e.preventDefault();
   wheel += e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY * 3 : e.deltaY / 60;
   const n = Math.trunc(wheel);
-  if (n) { wheel -= n; if (S.closed) pickMove(n); else send({ t: 'ccu', turn: n }); }
+  if (n) { wheel -= n; if (S.closed) (homeOn() ? homeMove : pickMove)(n); else send({ t: 'ccu', turn: n }); }
 }, { passive: false });
 const TILT = { ArrowUp: 'N', ArrowRight: 'E', ArrowDown: 'S', ArrowLeft: 'W' };
 // keys belong to the panel's controls while one has the focus (and to the browser with a modifier)
@@ -222,21 +230,33 @@ document.addEventListener('keydown', (e) => {
   if (typing(e)) return;
   const k = e.key;
   // the app picker has the controller while it shows (the app is not on screen); BACK and HOME leave it there
+  if (S.closed && homeOn()) {
+    // the HMI's home: the controller moves over its tiles; BACK goes to the app picker
+    if (k === '[' || k === ']') homeMove(k === ']' ? 1 : -1);
+    else if (TILT[k]) homeMove({ N: -1, S: 1, E: 1, W: -1 }[TILT[k]]);
+    else if (k === 'Enter') { if (!e.repeat) homeOpen(HV.focus); }
+    else if (k === 'o' || k === 'O') homeOpen(0);
+    else if (k === 'Backspace') hmi('back');
+    else if (!(k === 'h' || k === 'H' || k === 'Home')) return;
+    e.preventDefault();
+    return;
+  }
   if (S.closed) {
     if (k === '[' || k === ']') pickMove(k === ']' ? 1 : -1);
     else if (TILT[k]) pickMove({ N: -5, S: 5, E: 1, W: -1 }[TILT[k]]);
     else if (k === 'Enter') { if (!e.repeat) pickOpen(P.focus); }
     else if (k === 'o' || k === 'O') pickOpen(P.tiles.findIndex((t) => t.id === S.app));
-    else if (!(k === 'Backspace' || k === 'h' || k === 'H' || k === 'Home')) return;
+    else if (k === 'h' || k === 'H' || k === 'Home') hmi('home');
+    else if (k !== 'Backspace') return;
     e.preventDefault();
     return;
   }
   if (k === '[' || k === ']') send({ t: 'ccu', turn: k === ']' ? 1 : -1 });
   else if (k === 'Enter') { if (!e.repeat) { held.add(k); send({ t: 'ccu', press: true }); } }
   else if (TILT[k]) { if (!e.repeat) { held.add(k); send({ t: 'ccu', tilt: TILT[k] }); } }
-  else if (k === 'Backspace') send({ t: 'hmi', a: 'back' });
-  else if (k === 'h' || k === 'H' || k === 'Home') send({ t: 'hmi', a: 'home' });
-  else if (k === 'o' || k === 'O') send({ t: 'hmi', a: 'open' });
+  else if (k === 'Backspace') hmi('back');
+  else if (k === 'h' || k === 'H' || k === 'Home') hmi('home');
+  else if (k === 'o' || k === 'O') hmi('open');
   else return;
   e.preventDefault();
 });
@@ -299,12 +319,22 @@ async function screenshot() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-document.querySelectorAll('[data-hmi]').forEach((b) => { b.onclick = () => send({ t: 'hmi', a: b.dataset.hmi }); });
+/** an HMI action (back, home, open, apps: the app picker); the server confirms home in its next {t:'screens'} */
+function hmi(a, extra) {
+  S.home = a === 'home';
+  send(Object.assign({ t: 'hmi', a }, extra || {}));
+  picker(); renderHmi();
+}
+document.querySelectorAll('[data-hmi]').forEach((b) => { b.onclick = () => hmi(b.dataset.hmi); });
+$('#hometile').onclick = () => {
+  if (S.spec && !S.spec.widget) { toast((S.spec.title || S.app) + ' has no home-screen tile (app.json startWidget)', true); return; }
+  hmi('home');
+};
 $('#touchroute').onchange = (e) => send({ t: 'touch-routing', on: e.target.checked });
 $('#fps').onchange = (e) => send({ t: 'fps', n: Number(e.target.value) });
 
 function renderHmi() {
-  $('#stack').textContent = S.stack.length ? S.stack.join(' › ') : S.closed ? '(left: the HMI\'s app picker)' : '(none open)';
+  $('#stack').textContent = S.stack.length ? S.stack.join(' › ') : S.closed ? (homeOn() ? '(left: the HMI\'s home)' : '(left: the HMI\'s app picker)') : '(none open)';
   $('#soft').style.visibility = S.stack.length ? '' : 'hidden';       // the app's screen is gone: so is the HMI's image of it
   const screens = (S.spec && S.spec.screens) || [];
   $('#screens').replaceChildren(...(screens.length > 1 ? screens.map((s) => el('button', { textContent: 'Open ' + s.name, title: s.kind, on: { click: () => send({ t: 'hmi', a: 'open', screen: s.name }) } })) : []));
@@ -410,13 +440,17 @@ function buildPicker(apps, titles) {
   }));
   picker();
 }
-/** show or hide the picker for S.closed; on showing, the focus goes to the current app's tile */
+/** show or hide the picker (or the HMI's home) for S.closed; on showing, the focus goes to the current app's tile */
 function picker() {
-  const on = S.closed && P.tiles.length > 0;
+  const hm = homeOn(), on = S.closed && P.tiles.length > 0 && !hm;
   if (on && !P.shown) { const i = P.tiles.findIndex((t) => t.id === S.app); pickFocus(i < 0 ? 0 : i); }
   P.shown = on;
   $('#picker').hidden = !on;
-  stage.classList.toggle('pk', on);              // (the HMI's chrome: the picker's look, or a running app's)
+  if (hm && !HV.shown) homeFocus(0);
+  HV.shown = hm;
+  $('#home').hidden = !hm;
+  stage.classList.toggle('pk', on || hm);        // (the HMI's chrome: the picker's look, or a running app's)
+  stage.classList.toggle('hm', hm);
   P.tiles.forEach((t) => t.el.classList.toggle('busy', t.id === P.busy));
   overlay();
 }
@@ -446,7 +480,7 @@ function pickOpen(i) {
   pickFocus(i);
   if (t.id === P.busy) return;                    // (starting already)
   // the running app's tile opens it again; while another one starts, the running app's tile switches back to it
-  if (t.id === S.app && !P.busy) { send({ t: 'hmi', a: 'open' }); return; }
+  if (t.id === S.app && !P.busy) { hmi('open'); return; }
   P.busy = t.id; picker();
   toast(null);
   send({ t: 'app', id: t.id });
@@ -472,6 +506,75 @@ function pickOpen(i) {
   body.addEventListener('pointerup', end);
   body.addEventListener('pointercancel', end);
 }
+
+/* ---------------- the HMI's home screen with the app's home-screen widgets (app.json startWidget) ----------------
+ * Shown instead of the app picker while the app is closed after HOME (S.home), for an app that has a startWidget
+ * (spec.widget). The server's {t:'widget'} brings the pictures the app draws (spawn 1: the big widget) and the cells
+ * it writes (spawn 2: the small one, drawn here from them); the app draws for them while this shows. A tap on a
+ * tile opens the app's first screen as the HMI does ({t:'hmi', a:'open', spawnId}); "Installed Apps" the picker.
+ * ASSUMED, not measured in a car: startWidget.size is the big tile's size in the display's px, 1:1 (the picture,
+ * size x scale, shown scaled down by scale); the HMI crops about 5 % of each edge (gs_nowplaying's app.json); a small
+ * tile is as wide and half as high, less the gap. Sizes in the screen's 1920 x 720 px. */
+const HM = { x: 160, y: 200, gap: 8, colGap: 24, crop: 0.05 };
+const HV = { focus: 0, shown: false, png: {}, cells: {}, src: null, srcSmall: null };
+const homeOn = () => !!(S.closed && S.home && S.spec && S.spec.widget);
+const hmU = (n) => `calc(var(--u) * ${+n.toFixed(2)})`;
+const hmTiles = () => [...document.querySelectorAll('#home .hm-tile')];
+/** the tiles' places for the app's widget size (#home starts at the HMI's column and strip: 84, 80) */
+function layoutHome() {
+  const wd = S.spec && S.spec.widget;
+  if (!wd) return;
+  const [w, h] = wd.size, sh = (h - HM.gap) / 2, x2 = HM.x + w + HM.colGap, k = 1 - 2 * HM.crop;
+  const place = (e, x, y, pw, ph) => Object.assign(e.style, { left: hmU(x - 84), top: hmU(y - 80), width: hmU(pw), height: ph == null ? '' : hmU(ph) });
+  place($('#home .hm-big'), HM.x, HM.y, w, h);
+  place($('#home .hm-small'), x2, HM.y, w, sh);
+  place($('#home .hm-apps'), x2, HM.y + sh + HM.gap, w, sh);
+  place($('#home .hm-cap-big'), HM.x, HM.y + h + 14, w);
+  place($('#home .hm-cap-small'), x2, HM.y + h + 14, w);
+  // the picture scaled to the tile and its edges cropped: (w / k) x (h / k), centred
+  Object.assign($('#home .hm-big img').style, { width: hmU(w / k), height: hmU(h / k), left: hmU(-w * HM.crop / k), top: hmU(-h * HM.crop / k) });
+  renderHome();
+}
+function renderHome() {
+  const wd = S.spec && S.spec.widget;
+  if (!wd) return;
+  const [w, h] = wd.size, big = HV.png['1'], img = $('#home .hm-big img');
+  const src = big ? 'data:image/png;base64,' + big.png : null;
+  if (src !== HV.src) { HV.src = src; if (src) img.src = src; else img.removeAttribute('src'); }
+  img.hidden = !src;
+  $('#home .hm-wait').hidden = !!src;
+  $('#home .hm-cap-big').textContent = `big tile (spawn 1, widgetSize 2): picture ${big ? big.w + '×' + big.h : (w * wd.scale) + '×' + (h * wd.scale)}` +
+    ` shown at ${w}×${h} px, ${Math.round(HM.crop * 100)} % of each edge cropped (assumed)`;
+  $('#home .hm-cap-small').textContent = `small tile (spawn 2, widgetSize 1): the layout's text cells, ${w}×${(h - HM.gap) / 2} px (assumed)`;
+  // the small tile from its cells (the layout draws them on the car): title, two lines, the time bar, the error sign
+  const c = HV.cells['2'] || {}, sm = $('#home .hm-small'), str = (v) => (v == null ? '' : String(v));
+  $('#home .hm-title').textContent = str(c.Title) || wd.name || '';
+  $('#home .hm-title').style.color = str(c.Title) ? '' : '#858c97';
+  $('#home .hm-sub').textContent = str(c.TextRecordings);
+  $('#home .hm-sub2').textContent = str(c.TextCam);
+  $('#home .hm-err').hidden = c.ErrorInfo !== true;
+  $('#home .hm-prog').hidden = c.ProgressbarVisible !== true;
+  $('#home .hm-bar > div').style.width = Math.max(0, Math.min(100, Number(c.Progress) || 0)) + '%';
+  $('#home .hm-t0').textContent = str(c.TimeElapsed);
+  $('#home .hm-t1').textContent = str(c.TimeRemaining);
+  sm.classList.toggle('nobg', c.background === false);
+  const small = HV.png['2'], ssrc = small ? 'data:image/png;base64,' + small.png : null;
+  if (ssrc !== HV.srcSmall) { HV.srcSmall = ssrc; sm.style.backgroundImage = ssrc ? `url("${ssrc}")` : ''; }
+}
+function homeFocus(i) {
+  const t = hmTiles();
+  HV.focus = Math.max(0, Math.min(t.length - 1, i));
+  t.forEach((e, k) => e.classList.toggle('focus', k === HV.focus));
+}
+const homeMove = (d) => homeFocus(HV.focus + d);
+/** a tile: the big (0) or small (1) widget opens the app's first screen, as a tap on it does on the car; 2 the picker */
+function homeOpen(i) {
+  homeFocus(i);
+  if (i === 2) { hmi('apps'); return; }
+  const first = ((S.spec && S.spec.screens) || [])[0];
+  hmi('open', { screen: first && first.name, spawnId: i + 1 });
+}
+hmTiles().forEach((e) => e.addEventListener('click', () => { stage.focus({ preventScroll: true }); homeOpen(Number(e.dataset.i)); }));
 
 /* ---------------- layout: where the panel docks, the screen as large as fits, aspect kept ---------------- */
 const DOCKS = ['left', 'bottom', 'right'];

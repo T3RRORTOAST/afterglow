@@ -317,6 +317,156 @@ def manifest_for(spec):
     return {'proxies': proxies, 'services': PLATFORM_SERVICES}
 
 
+# The interface catalog BMW's installer checks an app's SOME/IP manifest against (on iDrive 7). The Store builds
+# apps from mgu-repo.json on the head unit itself, where it is; elsewhere (a PC build) there is none and nothing
+# is taken out.
+UNIT_CATALOG = os.environ.get('MGU_SOMEIP_CATALOG', '/etc/oap/someip/someip-interfaces.json')
+
+
+def fit_to_unit(manifest, spec, catalog=None):
+    """Takes out of manifest (in place) what this unit's interface catalog lacks, so BMW's installer accepts the app:
+    BMW's generator refuses the whole app for one field, method, broadcast or instance its firmware's version of an
+    interface doesn't have, or a field asked for with an access it lacks ("Requested field ... not found in
+    interface ...", "Requested read for ... but no getter available").
+    Of any interface: missing fields, methods, broadcasts and instances go, and a field's r / s / w goes without
+    its getter / notifier / setter (the field with none left). An interface the unit lacks altogether goes when
+    app.json marks it "_optional". An interface left with nothing to use, or with no instance, goes too.
+    Returns {what is missing: what the app loses}, for kit/missing-interfaces.json (kit/runtime/mgu.js logs it at
+    each start); {} without a catalog.
+
+    Ported for now-playing from arefahmad/idrive7-apps kit/tools/build.py @ 9b3646c, which carries the kit's
+    upstream fit_to_unit (cauliflowermossgrape/idrive7-apps, MIT, as this kit; see kit/PATCHES-np.md)."""
+    path = catalog or UNIT_CATALOG
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            db = json.load(f)
+        have, instance_ids = db.get('interfaces'), db.get('instanceIDs')
+    except (OSError, ValueError, AttributeError):
+        return {}
+    if not isinstance(have, dict) or not have:
+        return {}
+    if not isinstance(instance_ids, dict):
+        instance_ids = None
+    signals = spec.get('signals', {})
+    reason = {i: f.get('_optional') for i, f in signals.items() if isinstance(f, dict) and f.get('_optional')}
+    proxies = manifest['proxies']
+    missing = {}
+
+    def names(x):
+        if isinstance(x, dict):
+            return set(x)
+        return {e.get('name') for e in (x or []) if isinstance(e, dict)}
+
+    for iface in list(signals):
+        entry = proxies.get(iface)
+        if entry is None:
+            continue
+        unit = have.get(iface)
+        if not isinstance(unit, dict):
+            if iface in reason:
+                del proxies[iface]
+                missing[iface] = reason[iface]
+            continue
+        if not isinstance(entry, dict):
+            continue
+        gone = []
+        # instances by name ('*' and the app's own '${userId}' are not looked up)
+        inst = entry.get('instances')
+        if instance_ids is not None and inst not in (None, '*'):
+            known_inst = instance_ids.get(iface)
+            asked = inst if isinstance(inst, list) else [inst]
+            lost = [n for n in asked if '${' not in str(n) and not (isinstance(known_inst, dict) and known_inst.get(str(n)))]
+            if lost:
+                gone += ['instance ' + str(n) for n in lost]
+                keep = [n for n in asked if n not in lost]
+                if not keep:
+                    del proxies[iface]
+                    missing[iface + ': ' + ', '.join(gone)] = reason.get(iface) or 'these signals'
+                    continue
+                entry['instances'] = keep if isinstance(inst, list) else keep[0]
+        # a field's access: r needs its getter, s its notifier, w its setter
+        attrs = entry.get('attributes')
+        if isinstance(attrs, dict):
+            fields = unit.get('fields') if isinstance(unit.get('fields'), dict) else {}
+            for n, mode in list(attrs.items()):
+                f = fields.get(n)
+                if not isinstance(f, dict) or not isinstance(mode, str):
+                    continue
+                # BMW's IFConfigGenerator wants a getter / setter with a non-zero id ("getter": {"id": 0} is none),
+                # a notifier only present
+                has = lambda k: isinstance(f.get(k), dict) and (k == 'notifier' or bool(f[k].get('id')))  # noqa: E731
+                left = ''.join(c for c in mode if c not in 'rsw' or has({'r': 'getter', 's': 'notifier', 'w': 'setter'}[c]))
+                if left != mode:
+                    gone.append('%s (%s)' % (n, ''.join(c for c in mode if c not in left)))
+                    if left:
+                        attrs[n] = left
+                    else:
+                        del attrs[n]
+            if not attrs:
+                del entry['attributes']
+        for key, part in (('attributes', 'fields'), ('methods', 'methods'), ('broadcasts', 'events')):
+            asked = entry.get(key)
+            if not asked:
+                continue
+            known = names(unit.get(part))
+            lost = [n for n in asked if n not in known]
+            if not lost:
+                continue
+            gone += lost
+            if isinstance(asked, dict):
+                entry[key] = {n: v for n, v in asked.items() if n in known}
+            else:
+                entry[key] = [n for n in asked if n in known]
+            if not entry[key]:
+                del entry[key]
+        if gone:
+            missing[iface + ': ' + ', '.join(gone)] = reason.get(iface) or 'these signals'
+            if not any(entry.get(k) for k in ('attributes', 'methods', 'broadcasts')):
+                del proxies[iface]
+    return missing
+
+
+REQUIRE = re.compile(r"""require\(\s*'(\.[^']+)'\s*\)""")
+FONT_LICENCES = {'OFL-NotoSansSC.txt': 'cjk', 'OFL-Barlow.txt': 'gear_barlow', 'OFL-NotoSansKR.txt': 'korean'}
+
+
+def trim_kit(js, fonts):
+    """app.json "package": {"kit": "used", "fonts": [...]}: the package carries only what the app loads (added for
+    now-playing). js = the package's javascript folder: the kit's modules no file of the app requires (followed through
+    the kit), its locales (build input: locale.json holds the app's language) and, with "fonts", every atlas not named
+    there (a licence file goes with its font). Requires with a computed path would be missed: the kit and the app have
+    none (test/store_build.test.js checks the package still loads)."""
+    kit = os.path.join(js, 'kit')
+    seen, todo = set(), [os.path.join(js, f) for f in os.listdir(js) if f.endswith('.js')]
+    while todo:
+        f = todo.pop()
+        if f in seen or not os.path.isfile(f):
+            continue
+        seen.add(f)
+        for r in REQUIRE.findall(open(f, encoding='utf-8').read()):
+            t = os.path.normpath(os.path.join(os.path.dirname(f), r))
+            todo.append(t if t.endswith('.js') or os.path.isfile(t) else t + '.js')
+    gone = []
+    for f in sorted(os.listdir(kit)):
+        p = os.path.join(kit, f)
+        if f.endswith('.js') and p not in seen:
+            os.remove(p)
+            gone.append(f)
+    if os.path.isdir(os.path.join(kit, 'locales')):
+        shutil.rmtree(os.path.join(kit, 'locales'))
+        gone.append('locales/')
+    if fonts is not None:
+        fdir = os.path.join(kit, 'fonts')
+        for f in sorted(os.listdir(fdir)):
+            name = f[:-5] if f.endswith('.json') else FONT_LICENCES.get(f)
+            if name is not None and name not in fonts:
+                os.remove(os.path.join(fdir, f))
+                gone.append('fonts/' + f)
+    print('  kit trimmed to what the app uses, left out: ' + ', '.join(gone))
+
+
 def make_icon(spec, out):
     src = os.path.join(APPS, spec['id'], 'icon.png')
     if os.path.exists(src):
@@ -418,6 +568,11 @@ def build(app_id, language='en', preview_only=False):
     os.makedirs(os.path.join(src, 'node_modules', 'oap-sdk'))
 
     manifest = manifest_for(json.loads(json.dumps(spec)))
+    # on the head unit (Store build): drop what this unit's catalog lacks, so one missing optional interface or
+    # field can't make BMW's installer refuse the whole app
+    missing = fit_to_unit(manifest, spec)
+    for what, loses in missing.items():
+        print('  this unit has no %s - built without it: %s' % (what, loses))
     xml, uidesc, strings, state_ids = build_ui(spec, language)
     unicode_resources(uidesc, strings, language)
     for lang, tbl in spec.get('strings', {}).items():
@@ -481,6 +636,9 @@ def build(app_id, language='en', preview_only=False):
             shutil.copytree(p, os.path.join(src, 'javascript', 'kit', f))
         else:
             shutil.copy(p, os.path.join(src, 'javascript', 'kit', f))
+    if missing:
+        # what fit_to_unit took out: the app logs it at each start (kit/runtime/mgu.js)
+        json.dump(missing, open(os.path.join(src, 'javascript', 'kit', 'missing-interfaces.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
     if app_id != 'redline':
         # Barlow is only the gear on Redline's HUD layouts: other apps don't carry its atlas
         for name in ('gear_barlow.json', 'OFL-Barlow.txt'):
@@ -522,6 +680,8 @@ def build(app_id, language='en', preview_only=False):
     if credit(language):
         locale['credit'] = credit(language)['corner']
     json.dump(locale, open(os.path.join(src, 'javascript', 'kit', 'locale.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
+    if spec.get('package', {}).get('kit') == 'used':
+        trim_kit(os.path.join(src, 'javascript'), spec['package'].get('fonts'))
     if preview_only:
         print('%s %s: offline preview in %s (NO SDK, NOT INSTALLABLE)' % (app_id, ver, stage))
         return

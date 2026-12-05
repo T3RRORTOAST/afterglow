@@ -14,8 +14,15 @@
  * opts.native: ask for mgu-render's own dialect (mgu-render/1, the Store's renderer). There touch
  * claims and the controller grab work on one connection, and X_STATE says when the renderer has
  * the app on screen. A renderer that does not speak it answers READY alone and the connection
- * stays in the upstream dialect. Pixel images (op 18) are upstream only: an app that draws them
- * (Doom) connects without opts.native.
+ * stays in the upstream dialect.
+ *
+ * Pixel images (record.js setImage, op 18): upstream uploads them as IMAGE (message 9). In mgu-render/1
+ * they go up as pixmaps (X_PIXMAP, format 2 = RGBA shown opaque, linear filter, then X_PIXELS in row
+ * bands well below the 24 MiB message cap) when X_READY offers pixmaps (caps 8), and op 18 is rewritten
+ * into the native form (x y w h r id) as the frame is sent. opts.pixmaps: the app needs pixel images on
+ * this connection - a renderer that speaks mgu-render/1 but offers no pixmaps is left again at once and
+ * the connection comes back in the upstream dialect (as for an app that connects without opts.native).
+ * (now-playing patch, kit/PATCHES-np.md)
  */
 const net = require('net');
 const fs = require('fs');
@@ -32,8 +39,46 @@ const E = { READY: 101, TICK: 102, ERROR: 103, STATS: 104, CCU: 105 };
 // touch (mgu-render, IterioDev's mgu-renderd): message 9 is CLAIM there; 105 and 106 come back as TOUCH and CLOSED
 const CLAIM = 9, TOUCH = 105, CLOSED = 106;
 // mgu-render/1 (mgu-store native/mgu-render/PROTOCOL.md)
-const X = { MODE: 0x4d520001, GRAB: 0x4d520002, READY: 0x4d520101, STATE: 0x4d520102, CCU: 0x4d520103 };
+const X = { MODE: 0x4d520001, GRAB: 0x4d520002, PIXMAP: 0x4d520003, PIXELS: 0x4d520004, READY: 0x4d520101, STATE: 0x4d520102, CCU: 0x4d520103 };
 const X_MODE_LAYER = 1;
+const CAP_PIXMAP = 8;
+const PIX_RGBA_OPAQUE = 2, FILTER_LINEAR = 1;
+const PIXMAP_SIDE = 2048;                // X_READY's largest pixmap side when it does not say
+const PIXELS_BYTES = 4 << 20;            // pixel bytes per X_PIXELS message (the renderer ends a connection at 24 MiB)
+
+/* words each draw op takes after its opcode (record.js OP; kit/renderd/PROTOCOL.md "Draw ops"); null: counted below */
+const OP_LEN = { 1: 1, 2: 5, 3: null, 4: 6, 5: 7, 6: null, 7: 8, 8: 11, 9: 6, 10: null, 11: null, 12: 3, 13: 4, 14: 0, 15: 9, 16: 1, 17: 3, 18: 6 };
+const OP_IMAGE = 18;
+/**
+ * A recording's words with every op 18 in the native form: upstream `id ver x y w h` (record.js) ->
+ * `x y w h r id` (r = 0: square corners). A copy; null if an op is unknown (then nothing is rewritten).
+ */
+function nativeImageOps(u) {
+    const o = new Uint32Array(u.length);
+    o.set(u);
+    let i = 0;
+    const n = u.length;
+    while (i < n) {
+        const op = u[i++];
+        let len = OP_LEN[op];
+        if (len === undefined) return null;
+        if (len === null) {
+            if (op === 3) len = 5 + 2 * u[i + 4];             // GRAD x y w h n (t c)*n
+            else if (op === 6) len = 6 + 2 * u[i + 5];        // CARD x y w h r n (t c)*n
+            else if (op === 10) len = 1 + 9 * u[i];           // TRIS n (x y c)*3n
+            else len = 3 + 8 * u[i + 2];                      // GLYPHS atlas c n (x y w h u0 v0 u1 v1)*n
+        }
+        if (i + len > n) return null;
+        if (op === OP_IMAGE) {
+            const id = u[i];
+            o[i] = u[i + 2]; o[i + 1] = u[i + 3]; o[i + 2] = u[i + 4]; o[i + 3] = u[i + 5];   // x y w h (f32 bits)
+            o[i + 4] = 0;                                                                   // r = 0.0
+            o[i + 5] = id;
+        }
+        i += len;
+    }
+    return o;
+}
 
 function msg(type, payload) {
     const len = payload ? payload.length : 0;
@@ -58,7 +103,7 @@ class RenderClient extends EventEmitter {
         this.placement = null;
         this.visible = false;
         this.inbuf = Buffer.alloc(0);
-        this.sent = { atlas: new Set(), ramp: new Set(), layer: new Set(), image: new Map() };
+        this.sent = { atlas: new Set(), ramp: new Set(), layer: new Set(), image: new Map(), pixmap: new Map() };
         this.stats = null;
         this.waiting = false;        // a frame was sent, no tick back yet
         this.retry = null;
@@ -66,7 +111,8 @@ class RenderClient extends EventEmitter {
         this.fd = null;              // file sink
         this.claimed = null;         // the claims sent on this connection (JSON), null: none yet
         this.native = false;         // this connection speaks mgu-render/1 (X_READY came)
-        this.info = null;            // X_READY: { touch, controller, frontGate }
+        this.info = null;            // X_READY: { touch, controller, frontGate, pixmaps, pixmapSide }
+        this.pixmaps = false;        // pixel images go up as pixmaps (mgu-render/1 with caps 8)
         this.onScreen = null;        // X_STATE: the renderer shows us (null: not told)
     }
 
@@ -78,7 +124,7 @@ class RenderClient extends EventEmitter {
             this.fd = fs.openSync(this.opts.file, 'w');
             this.connected = this.ready = true;
             this._write(msg(M.HELLO, this._hello()));
-            if (this.opts.native) { this.native = true; this._write(this._u32msg(X.MODE, [X_MODE_LAYER])); }
+            if (this.opts.native) { this.native = true; this.pixmaps = !!this.opts.pixmaps; this._write(this._u32msg(X.MODE, [X_MODE_LAYER])); }
             setImmediate(() => this.emit('ready', this.screen));
             return this;
         }
@@ -94,7 +140,7 @@ class RenderClient extends EventEmitter {
             this._reset();
             this.inbuf = Buffer.alloc(0);   // (a message cut off with the last connection)
             s.setNoDelay && s.setNoDelay(true);
-            this.native = false; this.info = null; this.onScreen = null;
+            this.native = false; this.info = null; this.onScreen = null; this.pixmaps = false;
             this.claimed = null;
             this._write(msg(M.HELLO, this._hello()));
             // upstream renderers take these before READY; they are sent again once READY came
@@ -111,7 +157,9 @@ class RenderClient extends EventEmitter {
             const was = this.ready;
             this.connected = this.ready = this.native = false; this.sock = null; this.waiting = false; this.onScreen = null;
             if (was) { this.log.warn('renderd: connection closed'); this.emit('close'); }
-            if (!this.closed) this.retry = setTimeout(() => { this.retry = null; this.connect(); }, 3000);
+            const again = this.redial ? 0 : 3000;
+            this.redial = false;
+            if (!this.closed) this.retry = setTimeout(() => { this.retry = null; this.connect(); }, again);
         });
         return this;
     }
@@ -162,7 +210,7 @@ class RenderClient extends EventEmitter {
         if (this.sock) this.sock.destroy();
         if (this.fd !== null) { fs.closeSync(this.fd); this.fd = null; }
     }
-    _reset() { this.sent.atlas.clear(); this.sent.ramp.clear(); this.sent.layer.clear(); this.sent.image.clear(); this.waiting = false; }
+    _reset() { this.sent.atlas.clear(); this.sent.ramp.clear(); this.sent.layer.clear(); this.sent.image.clear(); this.sent.pixmap.clear(); this.waiting = false; }
     _write(b) {
         if (this.fd !== null) { fs.writeSync(this.fd, b); return true; }
         return this.sock && this.connected ? this.sock.write(b) : false;
@@ -194,8 +242,19 @@ class RenderClient extends EventEmitter {
             this.inbuf = this.inbuf.slice(8 + len);
             if (type === X.READY && p.length >= 12) {
                 const caps = p.readUInt32LE(8);
+                const side = p.length >= 48 ? p.readUInt32LE(44) : 0;
+                this.info = { touch: !!(caps & 1), controller: !!(caps & 2), frontGate: !!(caps & 4), pixmaps: !!(caps & CAP_PIXMAP), pixmapSide: side || PIXMAP_SIDE };
+                if (this.opts.pixmaps && !this.info.pixmaps) {
+                    // the app needs pixel images, and this renderer has them only in the upstream dialect: connect again without asking for mgu-render/1
+                    this.log.warn('renderd: mgu-render/1 without pixmaps - connecting again in the upstream dialect (pixel images)');
+                    this.opts = Object.assign({}, this.opts, { native: false });
+                    this.redial = true;
+                    if (this.sock) this.sock.destroy();
+                    this.inbuf = Buffer.alloc(0);
+                    return;
+                }
                 this.native = true;
-                this.info = { touch: !!(caps & 1), controller: !!(caps & 2), frontGate: !!(caps & 4) };
+                this.pixmaps = this.info.pixmaps;
             } else if (type === E.READY) {
                 this.ready = true; this.errLogged = false;
                 this.screen = { w: p.readUInt32LE(4), h: p.readUInt32LE(8) };
@@ -298,15 +357,43 @@ class RenderClient extends EventEmitter {
     }
     /** upload a pixel image when this connection hasn't got its current version */
     _ensureImage(id) {
-        if (this.native) { if (!this.imgWarned) { this.imgWarned = true; this.log.warn('renderd: pixel images need the upstream dialect'); } return; }
+        if (this.native && !this.pixmaps) { if (!this.imgWarned) { this.imgWarned = true; this.log.warn('renderd: pixel images need the upstream dialect'); } return; }
         const im = rec.imageById.get(id);
         if (!im || !im.data) return;
         if (this.sent.image.get(id) === im.ver) return;
+        if (this.native) { this._sendPixmap(id, im); return; }
         const n = im.w * im.h * 4, b = this._imageBuf(8 + 12 + n);
         b.writeUInt32LE(M.IMAGE, 0); b.writeUInt32LE(12 + n, 4);
         b.writeUInt32LE(id, 8); b.writeUInt32LE(im.w, 12); b.writeUInt32LE(im.h, 16);
         Buffer.from(im.data.buffer, im.data.byteOffset, n).copy(b, 20);
         this._write(b);
+        this.sent.image.set(id, im.ver);
+    }
+    /**
+     * mgu-render/1: pixel image im as pixmap id (format 2, RGBA shown opaque; linear filter). X_PIXMAP only for a
+     * new id or size (it clears the picture); then the whole picture in X_PIXELS messages of whole rows.
+     */
+    _sendPixmap(id, im) {
+        const w = im.w, h = im.h, side = (this.info && this.info.pixmapSide) || PIXMAP_SIDE;
+        if (w < 1 || h < 1 || w > side || h > side || im.data.length < w * h * 4) {
+            if (!this.pixWarned) { this.pixWarned = true; this.log.warn('renderd: pixel image ' + id + ' (' + w + 'x' + h + ') does not fit a pixmap (side up to ' + side + ')'); }
+            return;
+        }
+        const def = this.sent.pixmap.get(id);
+        if (!def || def.w !== w || def.h !== h) {
+            this._write(this._u32msg(X.PIXMAP, [id, w, h, PIX_RGBA_OPAQUE, FILTER_LINEAR]));
+            this.sent.pixmap.set(id, { w, h });
+        }
+        const row = w * 4, rows = Math.max(1, Math.min(h, Math.floor(PIXELS_BYTES / row)));
+        const src = Buffer.from(im.data.buffer, im.data.byteOffset, w * h * 4);
+        for (let y = 0; y < h; y += rows) {
+            const rh = Math.min(rows, h - y), n = rh * row, b = this._imageBuf(8 + 24 + n);
+            b.writeUInt32LE(X.PIXELS, 0); b.writeUInt32LE(24 + n, 4);
+            b.writeUInt32LE(id, 8); b.writeUInt32LE(1, 12);
+            b.writeUInt32LE(0, 16); b.writeUInt32LE(y, 20); b.writeUInt32LE(w, 24); b.writeUInt32LE(rh, 28);
+            src.copy(b, 32, y * row, y * row + n);
+            this._write(b);
+        }
         this.sent.image.set(id, im.ver);
     }
     _ensureLayer(id) {
@@ -328,8 +415,14 @@ class RenderClient extends EventEmitter {
         if (!this.ready || !this.placement) return false;
         this._ensureRes(r);
         this.waiting = true;
-        return this._write(msg(M.FRAME, words(r.words())));
+        let w = r.words();
+        if (this.native && this.pixmaps && r.images && r.images.size) {
+            const nw = nativeImageOps(w);
+            if (nw) w = nw;
+            else if (!this.opWarned) { this.opWarned = true; this.log.warn('renderd: a frame with an unknown draw op - images not rewritten for mgu-render/1'); }
+        }
+        return this._write(msg(M.FRAME, words(w)));
     }
 }
 
-module.exports = { RenderClient, SOCKET, SOCKETS };
+module.exports = { RenderClient, SOCKET, SOCKETS, nativeImageOps, X };

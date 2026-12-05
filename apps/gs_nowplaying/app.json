@@ -7,6 +7,19 @@
   "vendor": "custom",
   "loggingId": "OAB2",
   "iconGlyph": "NP",
+  "package": {
+    "comment": "Ins Paket nur, was die App lädt (kit/tools/build.py trim_kit): label, bold, num für die Kit-Oberfläche, np_* für die App, cjk für Titel in chinesischer/japanischer Schrift.",
+    "kit": "used",
+    "fonts": [
+      "label",
+      "bold",
+      "num",
+      "np_label",
+      "np_bold",
+      "np_med",
+      "cjk"
+    ]
+  },
   "signals": {
     "de.bmw.infotainment.hmi.hmimediastate.HmiMediaState": {
       "_optional": "laufendes Medium: Titel, Interpret, Position und Cover",
@@ -18,6 +31,21 @@
     "de.bmw.infotainment.controlelements.FrontCCU": {
       "_optional": "Drehgeber: weckt das Vollbild aus dem Ruhemodus (nur lesend)",
       "statusRotaryEncoderState": "rs"
+    },
+    "de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer": {
+      "_optional": "nur Diagnose: Titel und Zeit je Quelle (Bluetooth, CarPlay, USB), nur lesend",
+      "_instances": "*",
+      "currentItemMetadata": "rs",
+      "currentItemTime": "rs",
+      "playerState": "rs",
+      "currentItemId": "s",
+      "playbackSpeed": "s"
+    },
+    "de.bmw.infotainment.a4a.carplay.CarPlayManager": {
+      "_optional": "nur Diagnose: ob der CarPlay-Dienst antwortet, nur lesend",
+      "_instances": "CarPlayManagerInst1",
+      "projectedGuidanceActive": "rs",
+      "projectedGuidanceMetadataAvailable": "rs"
     }
   },
   "startWidget": {
@@ -63,6 +91,8 @@
       "kind": "canvas",
       "title": "Now Playing",
       "chrome": false,
+      "pixmaps": true,
+      "controller": "app",
       "buttons": [
         [
           "BTN_DIAG",
@@ -73,7 +103,17 @@
     {
       "name": "DIAG",
       "kind": "canvas",
-      "title": "Diagnose"
+      "title": "Diagnose",
+      "buttons": [
+        [
+          "BTN_PAGE_PREV",
+          "Vorige Seite"
+        ],
+        [
+          "BTN_PAGE_NEXT",
+          "Weiter"
+        ]
+      ]
     }
   ],
   "settings": [

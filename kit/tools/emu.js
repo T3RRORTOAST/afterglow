@@ -27,16 +27,22 @@
  *   {t:'reset', app}                      a new app connection follows (gfx.reset(); another app: a new renderer)
  *   {t:'log', lines: [[level, text]]}     the app's log
  *   {t:'conn', ...}                       the renderer's view: dialect, shown, grab, claims, place, fps cap
- *   {t:'screens', stack, closed}          the app's screen stack; closed: the user left it (the page shows the HMI's app picker)
+ *   {t:'screens', stack, closed, home}    the app's screen stack; closed: the user left it (the page shows the HMI's app picker,
+ *                                         or with home its home screen with the app's widgets, if it has a startWidget)
  *   {t:'focus', id}                       the bar button the HMI's focus is on (controller not grabbed)
  *   {t:'soft', png}                       the HMI's own image of the app's screen (software path), base64 PNG
  *   {t:'note', s}                         a short message for the user (the app opened an HMI screen not drawn here)
+ *   {t:'widget', png, cells, visible}     the home-screen widgets (app.json startWidget; spawnId 1 big, 2 small): png
+ *                                         { spawnId: {png (base64), w, h} | null } has the images that changed (all of them
+ *                                         on connect; reset: true when a new app starts), cells { spawnId: {cell: value} }
  * page -> server: JSON
  *   {t:'tick'}                            the frames received so far are drawn: the app may send the next
  *   {t:'fps', n}                          cap (0: none)        {t:'gstats', fps, avgMs, maxMs}  the renderer's, for STATS
  *   {t:'touch', phase: 1|2|3, x, y}       screen px
  *   {t:'ccu', turn: n} | {t:'ccu', press: bool} | {t:'ccu', tilt: 'N'|'E'|'S'|'W'|null}
- *   {t:'hmi', a: 'back'|'home'|'open', screen}   {t:'click', id}  (an HMI button)
+ *   {t:'hmi', a: 'back'|'home'|'open'|'apps', screen, spawnId}   {t:'click', id}  (an HMI button)
+ *                                         (home: the HMI's home screen; apps: its app picker; open with spawnId: that
+ *                                         home-screen widget was tapped)
  *   {t:'set', k, v}  {t:'sig', mode: 'demo'|'manual', v: {rpm, speed, coolant, oil, gear, gLong, gLat, torque}}
  *   {t:'app', id}  {t:'restart'}
  *   {t:'drop', why}                       the page's renderer dropped the client: the connection is closed
@@ -185,7 +191,8 @@ server.on('upgrade', (req, sock, head) => {
     pages.add(ws);
     ws.send({ t: 'hello', apps: listApps(), titles: appTitles(), app: appId, bg: !!BG, touch: Touch.on });
     if (App.spec) ws.send({ t: 'spec', spec: App.spec, values: App.values });
-    ws.send({ t: 'screens', stack: App.stack, closed: App.closed });
+    ws.send({ t: 'screens', stack: App.stack, closed: App.closed, home: App.home });
+    if (App.widget) ws.send(Object.assign({ t: 'widget' }, App.widget));
     ws.send(App.status);
     ws.send({ t: 'log', lines: App.log.slice(-300) });
     ws.send({ t: 'sigmode', mode: Sig.mode, v: Sig.v });
@@ -460,6 +467,7 @@ function touch(m) {
         if (col) {
             const a = y < BACK_COL.head ? 'home' : 'back';
             toChild({ t: 'hmi', a }); appLog('info', 'HMI: ' + a);
+            homeView(a === 'home');
         }
         // (with touch routing too: a tap outside the claims is the HMI's, so it presses an HMI bar button there, as on the car)
         Hmi.down = mine || col ? null : { x, y };
@@ -530,15 +538,19 @@ function onPage(ws, m) {
     case 'gstats': gstats = { fps: m.fps, avgMs: m.avgMs, maxMs: m.maxMs }; break;
     case 'touch': touch(m); break;
     case 'ccu': ccu(m); break;
-    case 'hmi':
-        if (['back', 'home', 'open'].indexOf(m.a) < 0) break;
-        appLog('info', 'HMI: ' + m.a + (m.screen ? ' ' + m.screen : ''));
+    case 'hmi': {
+        if (['back', 'home', 'open', 'apps'].indexOf(m.a) < 0) break;
+        const spawnId = Math.max(0, Math.round(Number(m.spawnId)) || 0);
+        appLog('info', 'HMI: ' + m.a + (m.screen ? ' ' + m.screen : '') + (spawnId ? ' (home-screen widget ' + spawnId + ')' : ''));
+        homeView(m.a === 'home');
+        if (m.a === 'apps') break;                      // (the HMI's own screens: the app does not hear of it)
         if (m.a === 'open') {
             App.openNext = false;                       // (the app shown now is the one asked for)
             if (!App.child) { App.openNext = true; if (!App.building) build(); break; }   // crashed: start it, opened
         }
-        toChild({ t: 'hmi', a: m.a, screen: m.screen && String(m.screen) });
+        toChild({ t: 'hmi', a: m.a, screen: m.screen && String(m.screen), spawnId: spawnId || undefined });
         break;
+    }
     case 'click': toChild({ t: 'click', id: String(m.id) }); break;
     case 'set': toChild({ t: 'set', k: String(m.k), v: m.v }); break;
     case 'sig':
@@ -551,7 +563,7 @@ function onPage(ws, m) {
         pages.forEach((w) => { if (w !== ws) w.send({ t: 'sigmode', mode: Sig.mode, v: Sig.v }); });
         break;
     // another app (the panel's list, or its tile in the page's app picker): opened when it has started
-    case 'app': if (listApps().indexOf(m.id) >= 0 && m.id !== appId) { appId = m.id; App.openNext = true; watch(); build(); } break;
+    case 'app': if (listApps().indexOf(m.id) >= 0 && m.id !== appId) { appId = m.id; App.openNext = true; App.home = false; watch(); build(); } break;
     case 'restart': build(); break;
     // the page's renderer found a malformed message: end the connection as the car's daemon does
     case 'drop': if (R) { appLog('error', 'renderer: bad message (' + String(m.why).slice(0, 200) + '), connection closed'); R.sock.destroy(); } break;
@@ -571,7 +583,10 @@ function onPage(ws, m) {
 }
 
 /* ---------------- the app: build, child process, live reload ---------------- */
-const App = { lock: null, waiting: null, closed: false, opened: false, openNext: false, child: null, childId: null, gen: 0, exiting: null, deferred: null, loading: false, status: { t: 'status', s: 'starting' }, log: [], spec: null, values: null, stack: [], soft: null, building: null, again: false };
+const App = { lock: null, waiting: null, closed: false, opened: false, openNext: false, child: null, childId: null, gen: 0, exiting: null, deferred: null, loading: false, status: { t: 'status', s: 'starting' }, log: [], spec: null, values: null, stack: [], soft: null, building: null, again: false,
+    // home: the last HMI action was HOME (the page shows the HMI's home, not its app picker, once the app is closed);
+    // homeSent: what the child was told (its home-screen widgets visible); widget: the widgets' last state, for new pages
+    home: false, homeSent: false, widget: null };
 function appLog(l, s) {
     const lines = String(s).replace(/\s+$/, '').split('\n').map((x) => [l, x]);
     App.log.push.apply(App.log, lines);
@@ -581,6 +596,20 @@ function appLog(l, s) {
 }
 function setStatus(s, text, id) { App.status = { t: 'status', s, app: id || appId, text: text || '' }; toPages(App.status); console.log('emu: ' + (id || appId) + ' ' + s); }
 const toChild = (m) => { if (App.child && App.child.connected) App.child.send(m); };
+/** the child's home-screen widgets are visible while the HMI's home shows: the app closed after HOME */
+function homeSync() {
+    const on = !!(App.closed && App.home);
+    if (on === App.homeSent) return;
+    App.homeSent = on;
+    toChild({ t: 'home', on });
+}
+/** HOME (on) or another HMI action (back, open, the app picker): the pages' view of a closed app, and the widgets */
+function homeView(on) {
+    if (App.home === !!on) return;
+    App.home = !!on;
+    toPages({ t: 'screens', stack: App.stack, closed: App.closed, home: App.home });
+    homeSync();
+}
 
 /**
  * Another emulator may build the same app (two instances watch the same apps/<id>), and the builds share dist/<id>:
@@ -664,8 +693,9 @@ function start(id) {
         if (App.building) { App.deferred = id; return; }
         App.deferred = null;
         setStatus('starting', '', id);
-        App.stack = []; App.soft = null;
+        App.stack = []; App.soft = null; App.widget = null; App.homeSent = false;
         toPages({ t: 'soft', png: null });              // (the old app's picture in the HMI goes)
+        toPages({ t: 'widget', reset: true, png: {}, cells: {}, visible: false });   // (and its home-screen widgets)
         const data = path.join(ROOT, 'preview', 'emu', id);
         fs.mkdirSync(data, { recursive: true });
         // the user left the app (the page shows the HMI's app picker): a rebuilt app starts without opening, as one
@@ -690,14 +720,23 @@ function start(id) {
                 toPages({ t: 'spec', spec: m.spec, values: m.values });
                 setStatus('running', '', id);
                 toChild({ t: 'sig', mode: Sig.mode, v: Sig.v });
+                homeSync();
             } else if (m.t === 'settings') { App.values = m.values; toPages(m); }
             else if (m.t === 'screens') {
                 // closed: the app's last screen went (BACK, HOME) - the HMI's app picker shows until it is opened again
                 App.stack = m.stack;
                 if (m.stack.length) { App.opened = true; App.closed = false; } else if (App.opened) App.closed = true;
-                toPages({ t: 'screens', stack: m.stack, closed: App.closed });
+                toPages({ t: 'screens', stack: m.stack, closed: App.closed, home: App.home });
+                homeSync();
             }
             else if (m.t === 'soft') { App.soft = m.png; toPages({ t: 'soft', png: m.png }); }
+            else if (m.t === 'widget') {
+                // kept merged: a page that connects later gets every image, not only the last changed one
+                const w = App.widget || (App.widget = { png: {}, cells: {}, visible: false });
+                if (m.png) Object.keys(m.png).forEach((k) => { if (m.png[k]) w.png[k] = m.png[k]; else delete w.png[k]; });
+                w.cells = m.cells || w.cells; w.visible = !!m.visible;
+                toPages({ t: 'widget', png: m.png || {}, cells: w.cells, visible: w.visible });
+            }
             else if (m.t === 'focus' || m.t === 'note') toPages(m);
         });
         ch.on('exit', (code, sig) => {

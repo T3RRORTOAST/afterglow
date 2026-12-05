@@ -77,6 +77,27 @@ body[data-dock="bottom"] #log { flex: 1 1 0px; min-height: 260px; max-height: no
 .pk-tile.busy { opacity: .55; }
 .pk-bar { position: absolute; right: calc(var(--u) * 40); top: calc(var(--u) * 100); bottom: calc(var(--u) * 30); width: calc(var(--u) * 4); pointer-events: none; }
 .pk-thumb { position: absolute; left: 0; width: 100%; background: #d9d9d9; border-radius: calc(var(--u) * 2); }
+/* the HMI's home screen with the app's widgets (emu-app.js HM places the tiles, in the screen's px): under the HMI's strip
+   and column (#hmi: home and back there stay the HMI's), the picker's chrome (#stage.pk) without its red chevron */
+#home { left: calc(var(--u) * 84); top: calc(var(--u) * 80); right: 0; bottom: 0; background: radial-gradient(ellipse at 30% 35%, #1b1e24, #08090b 70%); overflow: hidden; touch-action: none; }
+#stage.hm .hmi-up { display: none; }
+.hm-tile { position: absolute; border-radius: calc(var(--u) * 10); overflow: hidden; cursor: pointer; background: #1c1f25; color: #f2f2f2; box-shadow: 0 0 0 calc(var(--u) * 1) #ffffff14; }
+.hm-tile.focus { box-shadow: 0 0 0 calc(var(--u) * 3) #f2f2f2; }
+.hm-big img { position: absolute; max-width: none; -webkit-user-drag: none; image-rendering: auto; }
+.hm-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #6d7480; font-size: calc(var(--u) * 20); }
+.hm-small { padding: calc(var(--u) * 10) calc(var(--u) * 20); display: flex; flex-direction: column; justify-content: center; background-size: cover; background-position: center; line-height: 1.2; }
+.hm-small > * { flex: none; }     /* (lines keep their height: the tile is just tall enough for title, two lines and the bar) */
+.hm-small.nobg { background-color: transparent; }
+.hm-title { font-size: calc(var(--u) * 25); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-sub, .hm-sub2 { font-size: calc(var(--u) * 20); color: #b9bec6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-sub2 { color: #858c97; }
+.hm-sub:empty, .hm-sub2:empty { display: none; }
+.hm-prog { display: flex; align-items: center; gap: calc(var(--u) * 10); margin-top: calc(var(--u) * 6); font: calc(var(--u) * 16) ui-monospace, Menlo, monospace; color: #9aa1ab; }
+.hm-bar { flex: 1; height: calc(var(--u) * 4); border-radius: calc(var(--u) * 2); background: #ffffff38; overflow: hidden; }
+.hm-bar > div { height: 100%; width: 0; background: #f2f2f2; }
+.hm-err { position: absolute; right: calc(var(--u) * 14); top: calc(var(--u) * 10); width: calc(var(--u) * 26); height: calc(var(--u) * 26); border-radius: 50%; background: var(--hmi-red); color: #fff; font-weight: 700; font-size: calc(var(--u) * 18); display: flex; align-items: center; justify-content: center; }
+.hm-apps { display: flex; align-items: center; justify-content: center; font-size: calc(var(--u) * 24); color: #d6d6d6; background: #15171b; }
+.hm-cap { position: absolute; color: #6d7480; font-size: calc(var(--u) * 15); line-height: 1.35; pointer-events: none; }
 #bgimg { inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* the HMI's own image component of a canvas screen (124, 82, 1600 x 520): the software path draws there */
 #soft { left: 6.458%; top: 11.389%; width: 83.333%; height: 72.222%; }

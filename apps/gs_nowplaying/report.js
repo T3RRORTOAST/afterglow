@@ -1,0 +1,145 @@
+'use strict';
+/**
+ * report.js - the diagnosis in pages (for the DIAG screen's tabs) and as a report file.
+ *
+ * pages(src) -> [{ name, rows }], rows = [[label, value], ...] (strings, at most ROWS per page, so a photo of
+ * the page shows all of it). src = { media, covers, info, probe, hmi } where
+ *   info  = { version, mode(), renderer(), startedAt }
+ *   probe = the read-only media probe (probe.js) or null
+ *   hmi   = { state, report, rows() } of the home-tile layout scan (hmi_scan.js) or null
+ * Only states, counts, sizes, formats and names of interfaces / layouts: never titles, artists or pictures.
+ *
+ * write(dir, src, fsMod) writes diagnose.json (everything, for a copy over ENET) and diagnose.txt (the pages as
+ * text) into the app's data folder; -> Promise<{ ok, bytes, error }>, never throws.
+ */
+const path = require('path');
+
+const ROWS = 12;
+const NAMES = ['Quelle', 'Cover', 'Schnittstellen', 'HMI-Kacheln', 'System'];
+
+/** 'ffd8ff..' -> 'JPEG', '89504e47' -> 'PNG' (the first bytes of a cover, as hex) */
+function headFormat(head) {
+    const h = String(head || '').toLowerCase();
+    return h.indexOf('ffd8ff') === 0 ? 'JPEG' : h.indexOf('89504e47') === 0 ? 'PNG' : 'unbekannt';
+}
+
+function mb(n) { return (n / 1048576).toFixed(1) + ' MB'; }
+function dur(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    return s < 120 ? s + ' s' : s < 7200 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
+}
+function safeRows(fn, what) {
+    try {
+        const r = fn();
+        return Array.isArray(r) && r.length ? r.slice(0, ROWS).map((x) => [String(x[0]), String(x[1])]) : [['Status', 'keine Daten']];
+    } catch (e) {
+        return [['Fehler', what + ': ' + (e && e.message || e)]];
+    }
+}
+
+function sourceRows(src, now) {
+    const media = src.media, info = src.info, s = media.stats();
+    const age = (t) => (t ? Math.round((now - t) / 1000) + ' s her' : '–');
+    return [
+        ['Version', String(info.version)],
+        ['Quelle', s.source === 'demo' ? 'Demo' : s.source === 'live' ? 'HmiMediaState (HMI_CID)' : '–'],
+        ['Schnittstelle', s.iface === 'ok' ? 'erreichbar' : s.iface === 'missing' ? 'fehlt' : 'unbekannt'],
+        ['Lied vorhanden', media.state().hasTrack ? 'ja' : 'nein'],
+        ['Läuft', media.state().paused ? 'nein (Pause)' : 'ja'],
+        ['Metadaten', s.meta + ' Meldungen, zuletzt ' + age(s.lastMetaAt)],
+        ['Position', s.progress + ' Meldungen, zuletzt ' + age(s.lastProgressAt)],
+        ['Darstellung', info.mode()],
+        ['Renderer', info.renderer()],
+    ];
+}
+
+function coverRows(src, now) {
+    const s = src.media.stats(), c = src.covers.stats(), lc = s.lastCover;
+    const age = (t) => (t ? Math.round((now - t) / 1000) + ' s her' : '–');
+    return [
+        ['Teilstücke', String(s.chunks)],
+        ['Fertige Cover', String(s.covers)],
+        ['Zu groß', String(s.tooBig)],
+        ['Fond ignoriert', String(s.rearIgnored)],
+        ['Letztes Cover', lc ? lc.bytes + ' B, ' + headFormat(lc.head) + ' (' + lc.head + ')' : '–'],
+        ['Empfangen', age(s.lastCoverAt)],
+        ['Dekodiert', c.entries + ' im Speicher' + (c.lastDecodeMs ? ', zuletzt ' + c.lastDecodeMs + ' ms' : '')],
+        ['Fehler', c.lastError ? c.lastError.kind + ' (' + c.lastError.head + ')' : 'keine'],
+    ];
+}
+
+function systemRows(src, now) {
+    const m = process.memoryUsage(), info = src.info;
+    const rep = src.lastWrite;
+    return [
+        ['Version', String(info.version)],
+        ['Laufzeit', dur(now - (info.startedAt || now))],
+        ['Node', process.version + ' ' + process.arch],
+        ['Speicher', 'RSS ' + mb(m.rss) + ', Heap ' + mb(m.heapUsed) + ' / ' + mb(m.heapTotal)],
+        ['Bericht', rep ? (rep.ok ? rep.bytes + ' B, ' + Math.round((now - rep.at) / 1000) + ' s her' : 'Fehler: ' + rep.error) : 'noch nicht geschrieben'],
+        ['Bericht-Datei', src.dir ? path.join(src.dir, 'diagnose.txt') : 'kein Datenordner'],
+    ];
+}
+
+/** -> [{ name, rows }] in NAMES order; forFile: no free text (the probe's rows show a title cut short on screen) */
+function pages(src, now, forFile) {
+    now = now || Date.now();
+    return [
+        { name: NAMES[0], rows: safeRows(() => sourceRows(src, now), 'Quelle') },
+        { name: NAMES[1], rows: safeRows(() => coverRows(src, now), 'Cover') },
+        { name: NAMES[2], rows: src.probe ? safeRows(() => src.probe.rows({ noText: !!forFile }), 'Probe') : [['Status', 'nicht aktiv (Demo oder keine SOME/IP)']] },
+        { name: NAMES[3], rows: src.hmi ? safeRows(() => src.hmi.rows(), 'HMI-Scan') : [['Status', 'nicht aktiv']] },
+        { name: NAMES[4], rows: safeRows(() => systemRows(src, now), 'System') },
+    ];
+}
+
+/** The pages as text: one block per page, "label: value" lines */
+function text(ps, head) {
+    const out = [head];
+    ps.forEach((p, i) => {
+        out.push('', '== ' + (i + 1) + '/' + ps.length + ' ' + p.name + ' ==');
+        p.rows.forEach((r) => out.push(r[0] + ': ' + r[1]));
+    });
+    return out.join('\n') + '\n';
+}
+
+function stamp(t) {
+    const d = new Date(t), z = (n) => (n < 10 ? '0' : '') + n;
+    return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds());
+}
+
+/** Write diagnose.json and diagnose.txt (via a .tmp file and a rename each). */
+function write(dir, src, fsMod, now) {
+    const fs = fsMod || require('fs');
+    now = now || Date.now();
+    return new Promise((resolve) => {
+        if (!dir) { resolve({ ok: false, bytes: 0, error: 'kein Datenordner', at: now }); return; }
+        let ps, json;
+        try {
+            ps = pages(src, now, true);
+            let brief = null, hmi = null;
+            try { brief = src.probe && src.probe.brief ? src.probe.brief() : null; } catch (e) { brief = { error: String(e && e.message || e) }; }
+            try { hmi = src.hmi ? src.hmi.report || { state: src.hmi.state } : null; } catch (e) { hmi = { error: String(e && e.message || e) }; }
+            json = JSON.stringify({ v: 1, app: 'gs_nowplaying', version: src.info.version, at: stamp(now),
+                pages: ps, probe: brief, hmiScan: hmi }, null, 1);
+        } catch (e) {
+            resolve({ ok: false, bytes: 0, error: String(e && e.message || e), at: now });
+            return;
+        }
+        const txt = text(ps, 'Now Playing ' + src.info.version + ' · Diagnose · ' + stamp(now));
+        const put = (name, data, next) => {
+            const f = path.join(dir, name), tmp = f + '.tmp';
+            fs.writeFile(tmp, data, (e) => {
+                if (e) { next(e); return; }
+                fs.rename(tmp, f, next);
+            });
+        };
+        put('diagnose.json', json, (e1) => {
+            if (e1) { resolve({ ok: false, bytes: 0, error: e1.code || String(e1), at: now }); return; }
+            put('diagnose.txt', txt, (e2) => resolve(e2 ? { ok: false, bytes: 0, error: e2.code || String(e2), at: now }
+                : { ok: true, bytes: Buffer.byteLength(json) + Buffer.byteLength(txt), error: null, at: now }));
+        });
+    });
+}
+
+module.exports = { pages, text, write, stamp, headFormat, NAMES, ROWS };

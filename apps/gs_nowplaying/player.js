@@ -6,10 +6,13 @@
  *
  *   layout(w, h, idle) -> L        scene layout (read by cover.js) + the overlay's own measures
  *   Player                         pure state: idle value and cover cross-fade; the clock is passed in
- *   draw(rec, L, model, st, ids, actions)
- *                                  pre-composed scenes (image ids) + the live overlay into a Recorder
+ *   draw(rec, L, model, st, ids, actions, hl)
+ *                                  pre-composed scenes (image ids) + the live overlay into a Recorder;
+ *                                  hl = { focus, pressed }: the button the controller is on (ring) and one
+ *                                  just pressed (highlight), by key ('prev', 'play', 'next')
  *
- * The buttons do nothing yet (display only), but they are targets: a press wakes the page.
+ * The buttons are targets (key prev / play / next / diag). What a press does is main.js's: in the demo
+ * they control the demo songs, with the car's source they are display only (press feedback, no call).
  */
 const { fmtTime, fit, clamp, ease } = require('./fmt');
 
@@ -25,6 +28,9 @@ const DIAG = [255, 255, 255, 128];         // .5
 const HAIR_TRACK = [255, 255, 255, 26];    // .10
 const HAIR_FILL = [255, 255, 255, 140];    // .55
 const EMPTY_SCENE = '#0d0f13';
+const FOCUS = [255, 255, 255, 235];        // the controller's ring
+const PRESS = [255, 255, 255, 72];         // a skip button just pressed
+const PRESS_PLAY = [255, 255, 255, 90];    // the halo round the play button just pressed
 
 /* ---------- layout ---------- */
 
@@ -91,9 +97,13 @@ class Player {
         if (p >= 1) return { v: 1, moving: false };
         return { v: ease(p), moving: true };
     }
-    /** Something was pressed or turned. True if the page was (partly) idle: the input only woke it. */
+    /**
+     * Something was pressed or turned. True if the page was (partly) idle: the input only woke it. An input
+     * while it is still waking up (from an earlier one) counts as on an awake page.
+     */
     input(now) {
         const v = this._idle(now).v;
+        if (this.wake) { this.lastInput = now; return false; }
         this.wake = v > 0 ? { from: v, at: now } : null;
         this.lastInput = now;
         return v > 0;
@@ -172,7 +182,7 @@ function playButton(rec, cx, cy, r, playing, k) {
     }
 }
 
-function progressBar(rec, L, model) {
+function progressBar(rec, L, model, scrub) {
     const b = L.bar, k = L.k;
     const el = typeof model.elapsedMs === 'number' ? model.elapsedMs : null;
     const tot = typeof model.totalMs === 'number' && model.totalMs > 0 ? model.totalMs : null;
@@ -181,15 +191,35 @@ function progressBar(rec, L, model) {
         const fx = b.w * clamp(el / tot, 0, 1);
         if (fx > 0) rec.roundRect(b.x, b.y, Math.max(fx, b.h), b.h, b.h / 2, WHITE);
         const kx = b.x + fx, ky = b.y + b.h / 2;
-        rec.circle(kx, ky + 1 * k, L.knobR + 2 * k, KNOB_SHADOW);
-        rec.circle(kx, ky, L.knobR, WHITE);
+        // dragged: a bigger knob, so the finger sees where it is
+        const kr = scrub ? L.knobR * 1.6 : L.knobR;
+        rec.circle(kx, ky + 1 * k, kr + 2 * k, KNOB_SHADOW);
+        rec.circle(kx, ky, kr, WHITE);
     }
     const o = { font: 'np_label', literal: true };
-    if (el !== null) rec.text(fmtTime(el), b.x, L.timesY, L.timesSize, DIM_TIMES, o);
+    if (el !== null) rec.text(fmtTime(el), b.x, L.timesY, L.timesSize, scrub ? WHITE : DIM_TIMES, o);
     if (tot !== null) rec.text(fmtTime(tot), b.x + b.w, L.timesY, L.timesSize, DIM_TIMES, { font: 'np_label', literal: true, align: 'right' });
 }
 
-function overlay(rec, L, model) {
+/** The controller's ring round button key, and the highlight of one just pressed. */
+function highlight(rec, L, hl, under) {
+    if (!hl) return;
+    const B = L.buttons, k = L.k, r = B.r;
+    const cx = (key) => (key === 'prev' ? B.prev : key === 'play' ? B.play : key === 'next' ? B.next : null);
+    if (under) {
+        const x = cx(hl.pressed);
+        if (x === null) return;
+        if (hl.pressed === 'play') rec.circle(x, B.y, r + 12 * k, PRESS_PLAY);
+        else rec.circle(x, B.y, r, PRESS);
+        return;
+    }
+    const x = cx(hl.focus);
+    if (x === null) return;
+    const g = (hl.focus === 'play' ? 8 : 4) * k, rr = r + g;
+    rec.strokeRoundRect(x - rr, B.y - rr, 2 * rr, 2 * rr, rr, 3 * k, FOCUS);
+}
+
+function overlay(rec, L, model, hl) {
     const T = L.text, k = L.k;
     if (model && model.hasTrack) {
         let title = model.title, artist = model.artist;
@@ -197,15 +227,17 @@ function overlay(rec, L, model) {
         line(rec, title, T.x, T.titleY, T.titleSize, WHITE, 'np_bold', T.maxW);
         line(rec, artist, T.x, T.artistY, T.artistSize, DIM_ARTIST, 'np_label', T.maxW);
         line(rec, model.album, T.x, T.albumY, T.albumSize, DIM_ALBUM, 'np_label', T.maxW);
-        progressBar(rec, L, model);
+        progressBar(rec, L, model, !!(hl && hl.scrub));
     } else {
         const msg = model && model.iface === 'missing' ? 'Keine Daten' : 'Keine Wiedergabe';
         line(rec, msg, T.x, T.titleY, T.titleSize, WHITE, 'np_bold', T.maxW);
     }
     const B = L.buttons;
+    highlight(rec, L, hl, true);
     skipIcon(rec, B.prev, B.y, B.icon, -1);
     playButton(rec, B.play, B.y, B.r, !!(model && model.hasTrack && !model.paused), k);
     skipIcon(rec, B.next, B.y, B.icon, 1);
+    highlight(rec, L, hl, false);
     // diagnosis: ring + 'i'
     const D = L.diag, c = D.size / 2;
     rec.strokeRoundRect(D.x + 1.5 * k, D.y + 1.5 * k, D.size - 3 * k, D.size - 3 * k, c - 1.5 * k, 3 * k, DIAG);
@@ -223,9 +255,9 @@ function hairline(rec, L, model) {
 
 /**
  * Draw the page. ids = { cur: { awake, idle }, prev: { awake, idle } | null } (0 = not there yet),
- * st from Player.step(), actions = { press(key) }.
+ * st from Player.step(), actions = { press(key) }, hl = { focus, pressed, scrub } (optional; scrub: the time bar is dragged).
  */
-function draw(rec, L, model, st, ids, actions) {
+function draw(rec, L, model, st, ids, actions, hl) {
     const idle = st && st.idle > 0 ? st.idle : 0;
     const cur = ids && ids.cur, prev = ids && ids.prev;
     // 1. scenes
@@ -236,7 +268,7 @@ function draw(rec, L, model, st, ids, actions) {
         scene(rec, L, cur, 1, idle);
     }
     // 2. overlay
-    if (idle < 1) { rec.alpha(1 - idle); overlay(rec, L, model); }
+    if (idle < 1) { rec.alpha(1 - idle); overlay(rec, L, model, hl); }
     // 3. idle hairline
     if (idle > 0) { rec.alpha(idle); hairline(rec, L, model); }
     rec.alpha(1);
@@ -249,4 +281,16 @@ function draw(rec, L, model, st, ids, actions) {
     rec.target(L.diag.x, L.diag.y, L.diag.size, L.diag.size, press('diag'), 'diag', L.diag.size / 2);
 }
 
-module.exports = { layout, Player, draw };
+/**
+ * Where on the time bar a finger at sx, sy (page px) is: 0..1 along it, or null when it is not on the bar. The
+ * grip reaches well above and below the thin line (a finger, at 60 km/h) and a little past its ends.
+ */
+function barHit(L, sx, sy) {
+    const b = L.bar, k = L.k, padX = 32 * k, padY = 40 * k, cy = b.y + b.h / 2;
+    if (sx < b.x - padX || sx > b.x + b.w + padX || Math.abs(sy - cy) > padY) return null;
+    return barFrac(L, sx);
+}
+/** 0..1 along the time bar for page x sx (clamped: a drag may leave the bar sideways). */
+function barFrac(L, sx) { return clamp((sx - L.bar.x) / L.bar.w, 0, 1); }
+
+module.exports = { layout, Player, draw, barHit, barFrac };

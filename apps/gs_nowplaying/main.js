@@ -6,6 +6,12 @@
  * Display only: nothing is sent to the car. Source: HmiMediaState[HMI_CID] (media.js), or demo data
  * where there is no SOME/IP (PC, emulator) or when the setting says so.
  *
+ * Full screen on the renderer: touch (where the kit runs the screen) and the controller (held) work the
+ * page. Any input wakes it from the idle mode; the first one while idle only wakes. Taps on the buttons,
+ * turning moves a ring along prev / play / next, a press (released within 1 s) presses that one, a press
+ * held 1 s opens the diagnosis, push left goes back. With the demo they switch songs and pause; with the
+ * car's source they only light up and log "control: <action> (display only)": no method, no field.
+ *
  * Pictures: cover.js composes opaque scenes (blurred background, shadow, rounded cover) per cover and
  * layout; they go to the renderer with setImage only when they change. Text, timeline and buttons are
  * drawn live on top (tile.js, player.js). The log never holds titles, artists or picture contents.
@@ -20,12 +26,25 @@ const { sniff } = require('./decode');
 const tile = require('./tile');
 const P = require('./player');
 const { drawDiag } = require('./diag');
+const report = require('./report');
+const { hmiJob } = require('./hmijob');
+const { Probe } = require('./probe');
+const G = require('./kit/gauges');
+const themes = require('./kit/themes');
+const { headFormat } = report;
 
 const W = 1600, H = 520;                         // the app's logical page (software path, DIAG)
 const ID = { TILE: 7101, AWAKE: 7102, IDLE: 7103, PREV_AWAKE: 7104, PREV_IDLE: 7105 };
 const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
 const STEP_MS = 500;                             // time step of frames that don't animate (same frame = not sent)
+const FLASH_MS = 150;                            // a pressed button lights up this long
+const LONG_MS = 1000;                            // a press held this long opens the diagnosis
+const BUTTONS = ['prev', 'play', 'next'];        // the controller's ring, left to right
 const HIDDEN_TILE_MS = 10000;                    // a placed widget that isn't showing: redrawn this rarely
+const PROBE_IDLE_MS = 30000;                     // the media probe stops this long after the diagnosis closed
+const HMS = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
+const REPORT_FIRST_MS = 90000;                   // the report file: first written this long after the start,
+const REPORT_MS = 10 * 60000;                    // then this often (and every 10 s while the diagnosis shows)
 
 /* ---------- controller events (FrontCCU.statusRotaryEncoderState, enums as numbers or names) ---------- */
 const PUSH = { KEINE_BETAETIGUNG: 0, DREHGEBER_KURZ_GEDRUECKT: 1, DREHGEBER_LANG_GEDRUECKT: 2, UNWIRKSAM: 3, SIGNAL_UNGUELTIG: 15 };
@@ -33,15 +52,17 @@ const DEFL = { MITTELSTELLUNG: 0, NORD_KURZ_GEDRUECKT: 1, NORD_LANG_GEDRUECKT: 2
     OST_LANG_GEDRUECKT: 5, OST_UNWIRKSAM: 6, SUED_KURZ_GEDRUECKT: 7, SUED_LANG_GEDRUECKT: 8, SUED_UNWIRKSAM: 9,
     WEST_KURZ_GEDRUECKT: 10, WEST_LANG_GEDRUECKT: 11, WEST_UNWIRKSAM: 12, SIGNAL_UNGUELTIG: 15 };
 const num = (v, names) => (typeof v === 'number' ? v : v !== null && v !== undefined && names[v] !== undefined ? names[v] : 15);
+// deflection -> direction pushed (short and long push)
+const DIR = { 1: 'N', 2: 'N', 4: 'E', 5: 'E', 7: 'S', 8: 'S', 10: 'W', 11: 'W' };
 
 /**
- * One controller message -> what happened since the last one: { valid, turn, press, long, tilt }.
+ * One controller message -> what happened since the last one: { valid, turn, press, release, long, tilt, dir }.
  * last: state kept between calls ({ pos, pb, df }).
  */
 function ccuEvent(v, last) {
     const pb = num(v && v.frontRotaryEncoderPushButton, PUSH), df = num(v && v.frontRotaryEncoderDeflection, DEFL);
     const pos = v ? v.frontRotaryEncoderOperation : undefined;
-    const ev = { valid: pb !== 15 || df !== 15, turn: 0, press: false, release: false, long: false, tilt: false, first: !last.seen };
+    const ev = { valid: pb !== 15 || df !== 15, turn: 0, press: false, release: false, long: false, tilt: false, dir: null, first: !last.seen };
     if (!ev.valid) return ev;
     last.seen = true;
     if (typeof pos === 'number') {
@@ -56,6 +77,7 @@ function ccuEvent(v, last) {
     ev.release = !down && wasDown;
     ev.long = pb === 2 && last.pb !== 2;
     ev.tilt = df !== 0 && df !== 15 && df !== last.df;
+    if (ev.tilt) ev.dir = DIR[df] || null;
     last.pb = pb; last.df = df;
     return ev;
 }
@@ -92,31 +114,6 @@ function Slots() {
     };
 }
 
-/** 'ffd8ff..' -> 'JPEG', '89504e47' -> 'PNG' (the first bytes of a cover, as hex) */
-function headFormat(head) {
-    const h = String(head || '').toLowerCase();
-    return h.indexOf('ffd8ff') === 0 ? 'JPEG' : h.indexOf('89504e47') === 0 ? 'PNG' : 'unbekannt';
-}
-
-function rowsFor(media, covers, info) {
-    const s = media.stats(), c = covers.stats(), now = Date.now();
-    const age = (t) => (t ? Math.round((now - t) / 1000) + ' s her' : '–');
-    const lc = s.lastCover;
-    return [
-        ['Version', info.version],
-        ['Quelle', s.source === 'demo' ? 'Demo' : s.source === 'live' ? 'HmiMediaState (HMI_CID)' : '–'],
-        ['Schnittstelle', s.iface === 'ok' ? 'erreichbar' : s.iface === 'missing' ? 'fehlt' : 'unbekannt'],
-        ['Lied vorhanden', media.state().hasTrack ? 'ja' : 'nein'],
-        ['Metadaten', s.meta + ' Meldungen, zuletzt ' + age(s.lastMetaAt)],
-        ['Position', s.progress + ' Meldungen, zuletzt ' + age(s.lastProgressAt)],
-        ['Cover-Teilstücke', s.chunks + ', fertig ' + s.covers + ', zu groß ' + s.tooBig + ', Fond ignoriert ' + s.rearIgnored],
-        ['Letztes Cover', lc ? lc.bytes + ' B, ' + headFormat(lc.head) + ' (' + lc.head + '), ' + age(s.lastCoverAt) : '–'],
-        ['Dekodiert', c.entries + ' im Speicher' + (c.lastDecodeMs ? ', zuletzt ' + c.lastDecodeMs + ' ms' : '')],
-        ['Fehler', c.lastError ? c.lastError.kind + ' (' + c.lastError.head + ')' : 'keine'],
-        ['Darstellung', info.mode()],
-    ];
-}
-
 mgu.run({
     async start(ctx) {
         const { ui, settings, log } = ctx;
@@ -125,6 +122,15 @@ mgu.run({
 
         /* ---------- data ---------- */
         const media = new Media({ log });
+        // what HmiMediaState sends also goes to the diagnosis' media probe (when it runs), to compare the sources
+        let probe = null;
+        [['onMeta', 'playerMetadata'], ['onProgress', 'trackProgress'], ['onCover', 'coverArt']].forEach((x) => {
+            const orig = media[x[0]].bind(media);
+            media[x[0]] = (v) => {
+                if (probe && media.source === 'live') try { probe.feed(HMS, 'HMI_CID', x[1], v); } catch (e) { log.warn('probe feed: ' + e); }
+                return orig(v);
+            };
+        });
         const covers = new Covers({ maxScenes: 4 });   // scenes are up to 1920x720 (5.5 MB each); the slots hold the shown ones
         setInterval(() => media.tick(), STEP_MS);
 
@@ -148,8 +154,9 @@ mgu.run({
         /* ---------- source (after the listeners: the demo sends its first cover at once) ---------- */
         const demoSetting = settings.get('demo') || 'auto';
         const native = !!(ctx.signals && ctx.signals.hasNative && ctx.signals.hasNative());
+        let demo = null;                                 // the demo's controls (null: the car's source, display only)
         if (demoSetting === 'on' || (demoSetting === 'auto' && !native)) {
-            startDemo(media, { setInterval, clearInterval, now: Date.now });
+            demo = startDemo(media, { setInterval, clearInterval, now: Date.now });
             log.info('source: demo (' + (native ? 'setting' : 'no SOME/IP here') + ')');
         } else {
             media.start(ctx.signals)
@@ -217,32 +224,80 @@ mgu.run({
         const idleWanted = () => settings.get('idle') !== false;
         const player = new P.Player({ idle: idleWanted() });
         let full = false, grabbing = false, ccuT = 0;
-        const ccuLast = {};
+        // each source keeps its own last state: both report the same knob, a change seen by one is not one for the other
+        const ccuLast = {}, sigLast = {};
+        // the renderer hands the controller on (the HMI's controller gate is loaded): the car's own copy is not needed then
+        const gateOn = () => !!(ctx.display && ctx.display.gpu && ctx.display.gpu.info && ctx.display.gpu.info.controller);
+        let directSeen = false, sigWokeAt = 0;           // a renderer event in this grab; the car's copy woke the page then
         const playerShown = () => ui.isVisible('PLAYER') && (!ui.hasFocus || ui.hasFocus('PLAYER'));
         const gpuFull = () => !!(ctx.display && ctx.display.active && ctx.display.active('PLAYER') && ctx.display.place && ctx.display.place.full);
-        let pressAt = 0, pressWoke = false, longDone = false;
-        function onInput(ev) {
+        let pressAt = 0, pressWoke = false, pressRing = false, longDone = false, longTimer = null;
+        let focusI = 1, ringOn = false, flash = null;    // the controller's ring (on play at first), the last press { key, at }
+
+        /** A button was pressed (tap or controller): light it up; the demo follows, the car's source does not. */
+        function control(key) {
+            flash = { key, at: Date.now() };
+            setTimeout(kick, FLASH_MS + 20);             // (the frame without the highlight)
+            if (demo) {
+                if (key === 'prev') demo.prev(); else if (key === 'next') demo.next(); else demo.toggle();
+                log.info('control: ' + key + ' (demo)');
+            } else {
+                log.info('control: ' + key + ' (display only)');
+            }
+            kick();
+        }
+        function openDiag() { longDone = true; ui.open('DIAG'); }
+        /**
+         * A controller event. direct: from the renderer while we hold the controller (the page's buttons are
+         * then ours); the car's own SOME/IP copy only wakes the page and opens the diagnosis (the HMI may have
+         * the knob too then).
+         */
+        function onInput(ev, direct) {
             if (!ev.valid || !(ev.turn || ev.press || ev.release || ev.long || ev.tilt)) return;
             const now = Date.now();
-            const woke = player.input(now);
+            let woke = player.input(now);
+            if (!direct && woke) sigWokeAt = now;
+            // the same press or turn from the renderer just after the car's copy woke the page: it only wakes too
+            else if (direct && now - sigWokeAt < 300) woke = true;
+            const act = !!direct && grabbing;
+            // the controller shows where it is: the first event (or one that wakes) only brings the ring up
+            const ringWas = ringOn && !woke;
+            if (act) ringOn = true;
+            if (ev.press) {
+                pressAt = now; pressWoke = woke; pressRing = ringWas; longDone = false;
+                clearTimeout(longTimer);
+                const at = now;
+                // held 1 s (the controller may never say "long"): the diagnosis, while still down
+                if (!woke) longTimer = setTimeout(() => { if (pressAt === at && !longDone && !pressWoke) { openDiag(); kick(); } }, LONG_MS);
+            }
             // long press (held 1 s, or the controller says so) while awake: the diagnosis page
-            if (ev.press) { pressAt = now; pressWoke = woke; longDone = false; }
-            const held = ev.long || (ev.release && pressAt && now - pressAt >= 1000);
-            if (held && !pressWoke && !longDone) { longDone = true; ui.open('DIAG'); }
-            if (ev.release) pressAt = 0;
+            const held = ev.long || (ev.release && pressAt && now - pressAt >= LONG_MS);
+            if (held && !pressWoke && !longDone) openDiag();
+            if (act && !woke) {
+                if (ev.turn && ringWas) focusI = Math.max(0, Math.min(BUTTONS.length - 1, focusI + (ev.turn > 0 ? 1 : -1) * Math.min(Math.abs(ev.turn), BUTTONS.length)));
+                if (ev.dir === 'W') { log.info('player: back (controller pushed left)'); if (ui.close) Promise.resolve(ui.close('PLAYER')).catch((e) => log.warn('back: ' + e)); }
+                if (ev.release && pressAt && !pressWoke && pressRing && !longDone) control(BUTTONS[focusI]);
+            }
+            if (ev.release) { pressAt = 0; clearTimeout(longTimer); }
             kick();
         }
         if (ctx.controller && ctx.controller.onInput) ctx.controller.onInput((v) => {
             // the renderer hands on only real events: the first one (no knob position to compare yet) is one too
             ccuT = Date.now();
+            if (grabbing) directSeen = true;
             const ev = ccuEvent(v, ccuLast);
-            if (ev.first && !ev.turn) ev.turn = 1;
-            onInput(ev);
-        });
+            if (ev.first && !ev.turn && !ev.press && !ev.tilt) ev.turn = 1;
+            onInput(ev, true);
+        });   // (app.json "controller": "app": also where the kit runs the screen - our own ring, long press, back)
         if (ctx.signals && ctx.signals.watch) {
             // the same events from the car's own SOME/IP copy, for when the renderer doesn't hand them on
             ctx.signals.watch(CCU, '1', {
-                statusRotaryEncoderState: (v) => { if (Date.now() - ccuT > 1000 && playerShown()) onInput(ccuEvent(v, ccuLast)); },
+                statusRotaryEncoderState: (v) => {
+                    const ev = ccuEvent(v, sigLast);
+                    // (while we hold it and the gate is there every event comes from the renderer as well: counted once)
+                    if (grabbing && (gateOn() || directSeen)) return;
+                    if (Date.now() - ccuT > 1000 && playerShown()) onInput(ev, false);
+                },
             }, log).then((s) => log.info('controller ' + (s.error ? 'not subscribed: ' + s.error : 'subscribed')));
         }
         ui.onClick('BTN_DIAG', () => ui.open('DIAG'));
@@ -251,6 +306,7 @@ mgu.run({
             const want = playerShown() && gpuFull();
             if (want !== grabbing) {
                 grabbing = want;
+                directSeen = false;
                 if (ctx.controller) ctx.controller.grab(want);
                 if (want) player.input(Date.now());
                 log.info('player ' + (want ? 'shown full-screen (controller held)' : 'not full-screen'));
@@ -260,7 +316,57 @@ mgu.run({
         if (ui.onFocus) ui.onFocus(() => sync());
 
         let sr = null, shownKey = null, sceneBusy = false;
-        const actions = { press: () => { player.input(Date.now()); kick(); } };
+        // a tap on a button (the kit runs the screen: it hands taps on the page's targets here); the first one while idle only wakes
+        const actions = {
+            press: (key) => {
+                const woke = player.input(Date.now());
+                ringOn = false;                          // a finger: no controller ring
+                if (!woke && grabbing) {
+                    if (key === 'diag') ui.open('DIAG');
+                    else if (BUTTONS.indexOf(key) >= 0) { focusI = BUTTONS.indexOf(key); control(key); }
+                }
+                kick();
+            },
+        };
+        // a tap elsewhere on the page wakes it
+        if (ctx.onTap) ctx.onTap(() => { player.input(Date.now()); ringOn = false; kick(); });
+        /*
+         * Seeking: a finger put on the time bar of an awake page and dragged moves the knob (the time follows);
+         * let go, the song goes there. The demo follows; the car's source does not (display only). A finger on
+         * an idle page only wakes it (the kit's tap does that), so the bar is not taken then.
+         */
+        let scrub = null, lastPl = null, lastModel = null;     // scrub: { ms } while dragged
+        function barMs(x, y, down) {
+            const pl = lastPl, m = lastModel;
+            if (!pl || !m || !m.hasTrack || !(m.totalMs > 0)) return null;
+            const s = pl.scale || 1, sx = x * s + (pl.ox || 0), sy = y * s + (pl.oy || 0);
+            const L = P.layout(pl.w, pl.h, false);
+            const f = down ? P.barHit(L, sx, sy) : P.barFrac(L, sx);
+            return f === null ? null : Math.round(f * m.totalMs);
+        }
+        function seek(ms) {
+            if (demo && demo.seek) { demo.seek(ms / 1000); log.info('control: seek (demo)'); }
+            else log.info('control: seek (display only)');
+        }
+        if (ctx.onTouch) ctx.onTouch((phase, x, y) => {
+            const now = Date.now();
+            if (phase === 1) {
+                if (!grabbing || player.step(now).idle > 0) return false;
+                const ms = barMs(x, y, true);
+                if (ms === null) return false;
+                player.input(now); ringOn = false;
+                scrub = { ms };
+                kick();
+                return true;
+            }
+            if (!scrub) return false;
+            const ms = barMs(x, y, false);
+            if (ms !== null) scrub.ms = ms;
+            player.input(now);
+            if (phase === 3) { seek(scrub.ms); scrub = null; }
+            kick();
+            return true;
+        });
         /** scenes for the cover to show in layouts LA/LI; the cross-fade starts once they are there */
         function playerScenes(m, LA, LI, now) {
             const e = shownEntry(m);
@@ -290,31 +396,94 @@ mgu.run({
             player.setIdleEnabled(full && idleWanted(), now);
             const w = full ? pl.w : W, h = full ? pl.h : H;
             const LA = P.layout(w, h, false), LI = P.layout(w, h, true);
-            const m = media.state();
+            let m = media.state();
+            if (demo && demo.paused() && m.hasTrack && !m.paused) m = Object.assign({}, m, { paused: true });   // at once, not after media's 2 s
+            lastPl = isFull ? pl : null; lastModel = m;
+            if (scrub && m.hasTrack) m = Object.assign({}, m, { elapsedMs: scrub.ms });
             playerScenes(m, LA, LI, now);
             const st = player.step(now);
+            const lit = !!(flash && now - flash.at < FLASH_MS);
+            const hl = { focus: ringOn && grabbing ? BUTTONS[focusI] : null, pressed: lit ? flash.key : null, scrub: !!scrub };
             const ids = {
                 cur: { awake: slots.has(ID.AWAKE) ? ID.AWAKE : 0, idle: slots.has(ID.IDLE) ? ID.IDLE : 0 },
                 prev: st.xfade ? { awake: slots.has(ID.PREV_AWAKE) ? ID.PREV_AWAKE : 0, idle: slots.has(ID.PREV_IDLE) ? ID.PREV_IDLE : 0 } : null,
             };
-            const model = st.animating ? m : stepped(m);
+            const model = st.animating || lit || scrub ? m : stepped(m);
             if (full) {
                 if (!sr || sr.w !== w || sr.h !== h) sr = new Recorder(w, h);
                 sr.reset();
-                P.draw(sr, LA, model, st, ids, actions);
+                P.draw(sr, LA, model, st, ids, actions, hl);
                 cv.xf(1, 0, 0).append(sr).xf();
+                // the buttons as the page's targets, in the page's logical px (the kit hands taps on them to actions.press)
+                const s = pl.scale || 1, ox = pl.ox || 0, oy = pl.oy || 0;
+                sr.targets.forEach((t) => cv.target((t.x - ox) / s, (t.y - oy) / s, t.w / s, t.h / s, t.run, t.key, t.r != null ? t.r / s : undefined));
             } else {
-                P.draw(cv, LA, model, st, ids, actions);
+                P.draw(cv, LA, model, st, ids, actions, hl);
             }
             return ui.image('PLAYER_GFX', cv);
         }
         loops.push(ctx.loop('PLAYER', 2, renderPlayer));
 
-        /* ---------- diagnosis ---------- */
-        const info = { version: spec.version || '?', mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus an' : '') : 'Software (PNG), ohne Ruhemodus') };
+        /* ---------- diagnosis: pages with tabs (tap or controller), and a report file in the data folder ---------- */
+        const startedAt = Date.now();
+        // (unref: these timers alone keep no process alive - the tests, a stopped app)
+        const unref = (h) => { if (h && h.unref) h.unref(); return h; };
+        const renderer = () => {
+            const g = ctx.display && ctx.display.gpu, i = g && g.info;
+            if (!g) return 'keiner (Software, PNG)';
+            if (!i) return g.native ? 'mgu-render/1, wartet auf X_READY' : 'upstream (idrive7-renderd)';
+            return 'mgu-render/1: ' + [i.touch ? 'Touch' : 'ohne Touch', i.controller ? 'Controller' : 'ohne Controller',
+                i.pixmaps ? 'Pixmaps ' + i.pixmapSide : 'ohne Pixmaps', i.frontGate ? 'Gate' : ''].filter(Boolean).join(', ');
+        };
+        const info = { version: spec.version || '?', startedAt, renderer,
+            mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus an' : '') : 'Software (PNG), ohne Ruhemodus') };
+        const diagSrc = { media, covers, info, probe: null, hmi: null, dir: ctx.dataDir || null, lastWrite: null };
+        // the home-tile layouts the car's HMI has (read-only, once per HmiMain3D, 60 s after the start)
+        diagSrc.hmi = hmiJob({ dir: diagSrc.dir, log }).start();
+        let diagPage = 0, writing = false, diagShownAt = 0, diagSeenAt = 0;
+        /*
+         * The media probe (probe.js: the other media interfaces, per source, and the SOME/IP catalog; read-only) runs only
+         * while the diagnosis shows and a little after: its ~40 subscriptions are not left on the car's SOME/IP
+         * daemon. Only where there is SOME/IP (the car); its last state stays for the page and the report file.
+         */
+        function probeOn() {
+            diagSeenAt = Date.now();
+            if (probe || !native) return;
+            probe = new Probe(ctx.signals, log);
+            diagSrc.probe = probe;
+            probe.start().then(kick);
+        }
+        unref(setInterval(() => {
+            if (probe && Date.now() - diagSeenAt > PROBE_IDLE_MS) { writeReport('probe stopped'); probe.stop(); probe = null; }
+        }, 5000));
+        function writeReport(why) {
+            if (writing || !diagSrc.dir) return;
+            writing = true;
+            report.write(diagSrc.dir, diagSrc).then((r) => {
+                writing = false;
+                diagSrc.lastWrite = r;
+                if (r.ok) { if (why) log.info('report: ' + r.bytes + ' B (' + why + ')'); } else log.warn('report: ' + r.error);
+            });
+        }
+        // DIAG is the app's second canvas screen: the HMI shows it as a picture (the kit runs only PLAYER on the
+        // renderer), so its pages turn with the HMI's own buttons (touch and controller); the tabs only show where
+        // it is (and work by tap where the kit does run the screen)
+        const turnPage = (d) => { const n = report.NAMES.length; diagPage = (diagPage + d + n) % n; diagShownAt = 0; kick(); };
+        ui.onClick('BTN_PAGE_PREV', () => turnPage(-1));
+        ui.onClick('BTN_PAGE_NEXT', () => turnPage(1));
+        if (ctx.onTab) ctx.onTab((i) => { diagPage = Math.max(0, Math.min(report.NAMES.length - 1, i)); kick(); });
+        unref(setTimeout(() => { writeReport('start'); unref(setInterval(() => writeReport(''), REPORT_MS)); }, REPORT_FIRST_MS));
         loops.push(ctx.loop('DIAG', 1, () => {
+            probeOn();
+            const now = Date.now(), t = ctx.theme ? ctx.theme() : themes.theme();
             const cv = ctx.canvas(W, H).clear('#0b0c10');
-            drawDiag(cv, W, H, rowsFor(media, covers, info));
+            const ps = report.pages(diagSrc, now);
+            G.frame(cv, t, ps.map((p) => p.name), diagPage, []);
+            const p = ps[diagPage];
+            drawDiag(cv, W, H, p.rows, { top: cv.chrome ? 0 : G.TOP, title: 'Diagnose · ' + p.name,
+                foot: 'Now Playing ' + info.version + ' · Seite ' + (diagPage + 1) + '/' + ps.length + ' · ' + report.stamp(now) });
+            // while the diagnosis shows, the file follows it (what's photographed is what's in the file)
+            if (now - diagShownAt > 10000) { diagShownAt = now; writeReport(diagSrc.lastWrite ? '' : 'diagnosis opened'); }
             return ui.image('DIAG_GFX', cv);
         }));
 

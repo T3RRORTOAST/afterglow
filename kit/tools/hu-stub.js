@@ -79,12 +79,15 @@ function headUnit(stage, o) {
     }
     const WIDGETS = hu.WIDGETS = [{ spawnId: 1, big: false, size: 1, visible: true }, { spawnId: 2, big: true, size: 2, visible: true }];
     hu.widgetFn = null;
+    // live: the emulator's home screen (one big and one small widget placed; shown while the page shows the HMI home)
+    const lw = hu.widgetLive = live && spec.startWidget ? liveWidget(spec, { log, send: (m) => hu.emit('widget', m) }) : null;
     const ctx = hu.ctx = {
         ui, settings, spec, dataDir: out, log, display,
         canvas: (w, h) => display.canvas(w, h),
         onTab(fn) { display.onTab = fn; },
         // as kit/mgu.js: the kit's own screen (tabs, page buttons, sheets, scrolling) where the renderer has the app
         onTap(fn) { display.onTap = fn; },
+        onTouch(fn) { display.onTouch = fn; },
         sheet: (sh) => display.openSheet(sh),
         hideButton(id) { display.hideButton(id); },
         onScroll(fn) { display.onScroll = fn; },
@@ -94,8 +97,9 @@ function headUnit(stage, o) {
         theme: themeFn,
         loop: live ? liveLoop(hu) : (n, fps, fn) => { loops[n] = fn; return { stop() {}, kick() {} }; },
         // home-screen widget (app.json "startWidget"): preview places one small and one big ("render" draws them);
-        // the emulator has no home screen
-        widget: live ? { ready: false, active: () => false, instances: () => [], onChange() {}, onTap() {}, set: async () => {}, image() {}, loop() {} }
+        // the emulator places one big and one small on its home screen (liveWidget); an app without one gets a widget never placed
+        widget: lw ? lw.widget
+            : live ? { ready: false, active: () => false, instances: () => [], onChange() {}, onTap() {}, set: async () => {}, image() {}, loop() {} }
             : spec.startWidget ? {
                 ready: true, active: () => true, instances: () => WIDGETS, onChange() {}, onTap() {}, set: async () => {},
                 loop: (fps, fn) => { hu.widgetFn = fn; },
@@ -258,6 +262,120 @@ function liveSignals(hu) {
     };
 }
 
+/**
+ * ctx.widget in the emulator (the API of Widget in kit/runtime/mgu.js): the home screen has one big widget (spawnId 1,
+ * widgetSize 2) and one small one (spawnId 2, widgetSize 1) placed, both visible only while the emulator shows the
+ * HMI home (setHome). loop(fps, draw) runs draw(instance) for both at the app's fps, at most MAX_FPS a second (as the
+ * car: placed widgets are drawn shown or not). A Canvas from it is encoded to PNG only when its pixels changed.
+ *
+ * o.send gets {png: {spawnId: {png (base64), w, h} | null} (changed images only), cells: {spawnId: {cell: value}}
+ * (all cells: app.json startWidget.cells, then what set() wrote), visible} after a round in which something changed.
+ * Returns { widget (ctx.widget), setHome(on), tap(spawnId), pump() (one round now), stop() }.
+ */
+const WIDGET_MAX_FPS = 2;
+// (a copy: must match widgetText in kit/runtime/mgu.js - widget text cells are ASCII only)
+const widgetText = (s) => String(s).replace(/°/g, '').replace(/[^\x20-\x7e]/g, '');
+/** ms between two rounds for the app's fps (capped at WIDGET_MAX_FPS) */
+const periodOf = (fps) => 1000 / Math.min(WIDGET_MAX_FPS, Math.max(0.1, Number(fps) || 1));
+// (timers that do not keep a process alive on their own: the emulator's child lives by its IPC channel, a test ends)
+const unref = (t) => { if (t && t.unref) t.unref(); return t; };
+function liveWidget(spec, o) {
+    const sw = spec.startWidget || {}, log = o.log, send = o.send;
+    const inst = [{ spawnId: 1, big: true, size: 2, visible: false }, { spawnId: 2, big: false, size: 1, visible: false }];
+    const cells = {}, imgs = {}, last = {}, changeH = [], tapH = [];
+    let dirty = { png: {}, cells: true }, flushT = null, stopped = false;
+    inst.forEach((i) => {
+        cells[i.spawnId] = {};
+        Object.keys(sw.cells || {}).forEach((k) => { const c = [].concat(sw.cells[k]); cells[i.spawnId][k] = (c[1] || 'Text') === 'Text' ? widgetText(c[0]) : c[0]; });
+    });
+    const flush = () => {
+        if (flushT) { clearImmediate(flushT); flushT = null; }
+        if (!dirty.cells && !Object.keys(dirty.png).length) return;
+        const m = { cells: JSON.parse(JSON.stringify(cells)), visible: inst[0].visible };
+        if (Object.keys(dirty.png).length) m.png = dirty.png;
+        dirty = { png: {}, cells: false };
+        try { send(m); } catch (e) { log.warn('widget: ' + e); }
+    };
+    const later = () => { if (!flushT && !stopped) flushT = setImmediate(flush); };
+    const changed = (why) => changeH.forEach((fn) => { try { fn(why); } catch (e) { log.error(e); } });
+    const image = (spawnId, cv) => {
+        if (!cv) return Promise.resolve();
+        const id = Number(spawnId);
+        let px, png = null;
+        if (Buffer.isBuffer(cv)) px = cv;                       // (a PNG already)
+        else px = Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.length);
+        if (last[id] && last[id].equals(px)) return Promise.resolve();
+        try { png = Buffer.isBuffer(cv) ? cv : cv.png(); } catch (e) { log.warn('widget image ' + id + ': ' + e); return Promise.resolve(); }
+        last[id] = Buffer.from(px);
+        const w = Buffer.isBuffer(cv) ? png.readUInt32BE(16) : cv.w, h = Buffer.isBuffer(cv) ? png.readUInt32BE(20) : cv.h;
+        imgs[id] = dirty.png[id] = { png: png.toString('base64'), w, h };
+        later();
+        return Promise.resolve();
+    };
+    const draws = [];
+    let busy = null;
+    const pump = () => {
+        if (busy) return busy;
+        busy = (async () => {
+            for (const d of draws) {
+                for (const i of inst) {
+                    try { const cv = await d.draw(Object.assign({}, i)); if (cv) await image(i.spawnId, cv); } catch (e) { log.error('widget draw', e); }
+                }
+            }
+            flush();
+        })().then(() => { busy = null; }, () => { busy = null; });
+        return busy;
+    };
+    const widget = {
+        ready: true,
+        instances: () => inst.map((i) => Object.assign({}, i)),
+        active: () => inst.some((i) => i.visible),
+        onChange(fn) { changeH.push(fn); },
+        onTap(fn) { tapH.push(fn); },
+        set(spawnId, cell, value, type) {
+            const c = cells[Number(spawnId)];
+            if (!c) return Promise.resolve();
+            const v = (type || 'Text') === 'Text' ? widgetText(value) : value;
+            if (c[cell] !== v) { c[cell] = v; dirty.cells = true; later(); }
+            return Promise.resolve();
+        },
+        image,
+        loop(fps, draw) {
+            const d = { draw, timer: null };
+            draws.push(d);
+            const tick = () => {
+                d.timer = null;
+                if (stopped) return;
+                pump().then(() => { if (!stopped) d.timer = unref(setTimeout(tick, periodOf(typeof fps === 'function' ? fps() : fps))); });
+            };
+            d.timer = unref(setTimeout(tick, 0));
+        },
+    };
+    setImmediate(() => { if (!stopped) changed('ready'); });           // (as Widget.attach on the car)
+    return {
+        widget,
+        period: periodOf,
+        /** the HMI's home shows (the placed widgets are visible) or not */
+        setHome(on) {
+            on = !!on;
+            if (inst[0].visible === on) return;
+            inst.forEach((i) => { i.visible = on; });
+            dirty.cells = true;
+            changed(on ? 'shown' : 'hidden');
+            pump();
+        },
+        /** a tap on a placed widget (the HMI then opens the app's entry: the caller does that) */
+        tap(spawnId) {
+            log.info('widget tapped (' + spawnId + ')');
+            tapH.forEach((fn) => { try { fn({ spawnId: Number(spawnId) }); } catch (e) { log.error(e); } });
+        },
+        pump,
+        /** the last state in full (as a page that connects later needs it) */
+        state: () => ({ png: Object.assign({}, imgs), cells: JSON.parse(JSON.stringify(cells)), visible: inst[0].visible }),
+        stop() { stopped = true; draws.forEach((d) => { if (d.timer) clearTimeout(d.timer); }); if (flushT) clearImmediate(flushT); },
+    };
+}
+
 /* ---------------- emu.js's app process ---------------- */
 
 // README section 7; a copy: must match SCALE in kit/runtime/car.js. app.json "config.scaling" overrides, as in car.js
@@ -274,7 +392,9 @@ const DEFL = { 0: 'MITTELSTELLUNG', 1: 'NORD_KURZ_GEDRUECKT', 4: 'OST_KURZ_GEDRU
  * {t:'screens', stack}, {t:'focus', id} (the HMI's focus, controller not grabbed), {t:'soft', name, png}
  * (a frame for the HMI's own image: the software path), {t:'loaded'} (the app's modules are read). From it: {t:'tap', x, y}
  * (a tap the HMI got: its bar buttons), {t:'reconnect'} (the renderer's caps changed), {t:'set', k, v}, {t:'sig', mode, v},
- * {t:'ccu', ev, grabbed}, {t:'click', id}, {t:'hmi', a: 'back'|'home'|'open', screen}.
+ * {t:'ccu', ev, grabbed}, {t:'click', id}, {t:'hmi', a: 'back'|'home'|'open', screen, spawnId} (spawnId: a tap on that
+ * home-screen widget opened it), {t:'home', on} (the HMI's home with the widgets shows, or not).
+ * Also to it: {t:'widget', png, cells, visible} (liveWidget: the home-screen widgets' images and cells).
  */
 function runLive(stage, dataDir) {
     const send = (m) => { if (process.connected) process.send(m); };
@@ -299,7 +419,11 @@ function runLive(stage, dataDir) {
     settings.onChange(() => send({ t: 'settings', values: values() }));
     hu.on('screens', (stack) => { send({ t: 'screens', stack }); focus(null); });
     hu.on('hmiscreen', (n) => send({ t: 'note', s: n === 'SETTINGS' ? 'The HMI\'s own settings screen opens here on the car: the panel has the settings.' : 'The HMI screen ' + n + ' is not drawn here.' }));
-    send({ t: 'spec', spec: { id: spec.id, title: spec.title, version: spec.version, settings: spec.settings || [], screens: spec.screens || [] }, values: values() });
+    // widget: the home-screen tile's size (app.json startWidget), null without one
+    const sw = spec.startWidget;
+    const wspec = sw ? { name: sw.name || spec.title, size: sw.size || [384, 256], scale: sw.scale || 1, safe: sw.safe || null } : null;
+    send({ t: 'spec', spec: { id: spec.id, title: spec.title, version: spec.version, settings: spec.settings || [], screens: spec.screens || [], widget: wspec }, values: values() });
+    hu.on('widget', (m) => send(Object.assign({ t: 'widget' }, m)));
 
     // the HMI's focus over the shown screen's buttons, for the controller while the app does not hold it
     let focused = null;
@@ -384,8 +508,12 @@ function runLive(stage, dataDir) {
         else if (m.t === 'hmi') {
             if (m.a === 'back') back();
             else if (m.a === 'home') ui.home();
-            else if (m.a === 'open') ui.open(m.screen || hu.stack[hu.stack.length - 1] || (spec.screens[0] || {}).name);
-        }
+            else if (m.a === 'open') {
+                // (a tap on a home-screen widget: the app hears it, and the HMI opens the entry state, as mgu.js's onTap)
+                if (m.spawnId && hu.widgetLive) hu.widgetLive.tap(m.spawnId);
+                ui.open(m.screen || hu.stack[hu.stack.length - 1] || (spec.screens[0] || {}).name);
+            }
+        } else if (m.t === 'home') { if (hu.widgetLive) hu.widgetLive.setHome(!!m.on); }
     });
     process.on('disconnect', () => process.exit(0));
     hu.start();
@@ -394,4 +522,4 @@ function runLive(stage, dataDir) {
 
 if (require.main === module) runLive(path.resolve(process.argv[2]), path.resolve(process.argv[3]));
 
-module.exports = { headUnit };
+module.exports = { headUnit, liveWidget };

@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { test, assert, APP } = require('./h');
+const { test, assert, APP, KIT } = require('./h');
 
 function files(dir) {
     return fs.readdirSync(dir).reduce((out, f) => {
@@ -42,14 +42,21 @@ const RULES = [
     [/^\s*#\w+/, 'private field'],
 ];
 
-test('Node-8-Syntax in allen App-Dateien', () => {
+function check(dir) {
     const bad = [];
-    files(APP).forEach((f) => {
+    files(dir).forEach((f) => {
         const lines = codeOnly(fs.readFileSync(f, 'utf8')).split('\n');
         lines.forEach((line, k) => RULES.forEach(([re, what]) => {
-            if (re.test(line)) bad.push(path.relative(APP, f) + ':' + (k + 1) + ' ' + what);
+            if (re.test(line)) bad.push(path.relative(dir, f) + ':' + (k + 1) + ' ' + what);
         }));
         execFileSync(process.execPath, ['--check', f]);
     });
-    assert.deepStrictEqual(bad, []);
+    return bad;
+}
+
+test('Node-8-Syntax in allen App-Dateien', () => {
+    assert.deepStrictEqual(check(APP), []);
+});
+test('Node-8-Syntax in kit/runtime (läuft mit der App im Auto)', () => {
+    assert.deepStrictEqual(check(KIT), []);
 });
