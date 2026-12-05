@@ -24,6 +24,7 @@ const { OnlineApp, logging } = require('oap-sdk');
 const themes = require('./themes');
 const { Display } = require('./display');
 const { HmiText } = require('./hmi-text');
+const { WidgetText } = require('./widget-text');
 const { listSheet } = require('./sheet');
 
 const sdkLog = logging.getSDKLogger();
@@ -358,6 +359,7 @@ class Widget {
         this._change = [];
         this._tap = [];
         this.timing = { png: 0, push: 0 };
+        this.text = new WidgetText({ unicode: !!this.spec.unicodeText, log });
     }
     get ready() { return !!this.comp; }
     /** Placed widgets: [{ spawnId, big, visible }]. */
@@ -397,8 +399,11 @@ class Widget {
     }
     set(spawnId, cell, value, type) {
         if (!this.comp) return Promise.resolve();
-        if ((type || 'Text') === 'Text') value = widgetText(value);
-        return Promise.resolve(this.comp.setValue(Number(spawnId), cell, value, type || 'Text'))
+        if ((type || 'Text') === 'Text') {
+            // ASCII, or with startWidget "unicodeText" umlauts through the widget's string bundle (widget-text.js)
+            return this.text.set(this.comp, spawnId, cell, value).catch((e) => log.warn('widget ' + cell + ': ' + e));
+        }
+        return Promise.resolve(this.comp.setValue(Number(spawnId), cell, value, type))
             .catch((e) => log.warn('widget ' + cell + ': ' + e));
     }
     /** Show a drawn image (canvas.js Canvas) in a placed widget (cell: app.json startWidget.image). */
@@ -500,11 +505,6 @@ function wireSettings(ctx) {
     return refresh();
 }
 
-// widget text cells: ASCII only, as before the Chinese text support. A widget has its own string
-// bundle, without the app's SID_CN_DYNAMIC slots, so non-ASCII text can't go through StringIds there.
-function widgetText(s) {
-    return String(s).replace(/°/g, '').replace(/[^\x20-\x7e]/g, '');
-}
 
 /* ---------------- run ---------------- */
 async function run(impl) {

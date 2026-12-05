@@ -31,7 +31,7 @@ const { sniff } = require('./decode');
 const tile = require('./tile');
 const P = require('./player');
 const diagUi = require('./diag');
-const { Players, MP } = require('./players');
+const { Players, MP, seekTarget } = require('./players');
 const report = require('./report');
 const { hmiJob } = require('./hmijob');
 const { Probe } = require('./probe');
@@ -396,7 +396,7 @@ mgu.run({
         function seek(ms) {
             if (demo && demo.seek) { demo.seek(ms / 1000); log.info('control: seek (demo)'); return; }
             if (!players || !media.state().controllable) { log.info('control: seek (keine steuerbare Quelle: ' + media.state().via + ')'); return; }
-            media.seekTo(ms);                            // shown at once
+            media.seekTo(seekTarget(ms));                // shown at once (where it is sent: 0:00 -> 0:01, players.js)
             players.seek(ms).then((v) => { log.info('control: seek -> setTime ' + v); kick(); });
         }
         if (ctx.onTouch) ctx.onTouch((phase, x, y) => {

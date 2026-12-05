@@ -479,6 +479,9 @@ def make_icon(spec, out):
 WIDGET_COMPONENT_ID = 501
 
 
+WIDGET_TEXT_SLOTS = 48   # = kit/runtime/mgu.js
+
+
 def build_start_widget(spec, app_id, icon_src, out, pkg_out=None):
     """app.json "startWidget" -> rhmiDataStartWidget/ (installed format), the home-screen widget.
 
@@ -524,8 +527,13 @@ def build_start_widget(spec, app_id, icon_src, out, pkg_out=None):
                                              'SelectionName': {'value': sid_name, 'type': 'StringId'},
                                              'SelectionIcon': {'value': icon, 'type': 'ResourceId'}}}}}}}
     json.dump(ui, open(os.path.join(out, 'uiDescription', 'uiDescription.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
+    # "unicodeText": empty slots the app fills at runtime (kit/runtime/mgu.js Widget._unicode): non-ASCII text goes
+    # through the widget's string bundle as a StringId, as on the app's own screens (SID_CN_DYNAMIC_*)
+    texts = {sid_name: name}
+    if sw.get('unicodeText'):
+        texts.update({'SID_W_DYN_%04d' % n: '' for n in range(WIDGET_TEXT_SLOTS)})
     for lang in LANGS:
-        json.dump({sid_name: name}, open(os.path.join(out, 'strings', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
+        json.dump(texts, open(os.path.join(out, 'strings', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
     shutil.copy(icon_src, os.path.join(out, 'resources', icon))
     if pkg_out:
         shutil.rmtree(pkg_out, ignore_errors=True)
@@ -543,7 +551,7 @@ def build_start_widget(spec, app_id, icon_src, out, pkg_out=None):
         open(os.path.join(pkg_out, 'uiDescriptions', 'ID7', 'application.xml'), 'w', encoding='utf-8', newline='\n').write(xml)
         json.dump(ui, open(os.path.join(pkg_out, 'uiDescriptions', 'ID7', 'uiDescription.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
         for lang in LANGS:
-            json.dump({sid_name: name}, open(os.path.join(pkg_out, 'variantGroups', 'Common', 'texts', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
+            json.dump(texts, open(os.path.join(pkg_out, 'variantGroups', 'Common', 'texts', lang + '.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
         shutil.copy(icon_src, os.path.join(pkg_out, 'variantGroups', 'Common', 'images', icon))
     return {'component': comp, 'layout': ui['containers']['500']['components'][str(WIDGET_COMPONENT_ID)]['cells']['Widget']['value']}
 

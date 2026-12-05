@@ -39,6 +39,7 @@ const AM = 'org.genivi.am.commandinterface.CommandControl';
 const AM_INSTANCE = '1';
 const AM_METHODS = ['setSinkMuteState'];
 const MAIN_SINK = 1;
+const MIN_SEEK_MS = 1000;        // setTime(0) was not taken on the G23: the start of a song is 0:01
 const RETRY_MS = 600;            // a proxy built moments ago: its service may not be there yet
 const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const COVER_RETRY_MS = 1500;     // a cover file named before it is written: tried once more
@@ -113,6 +114,8 @@ function parseState(v) {
     if (/STOP$/.test(s)) return 'stop';
     return 'unknown';
 }
+/** the time a seek is sent to: whole ms, at least MIN_SEEK_MS */
+function seekTarget(ms) { return Math.max(MIN_SEEK_MS, Math.round(Number(ms) || 0)); }
 const isPlaying = (s) => s === 'play' || s === 'ffwd' || s === 'fbwd';
 /** The verdict of a method call: 'OK' or the EntError's (amError's) name. */
 function verdict(r) {
@@ -305,8 +308,9 @@ class Players extends EventEmitter {
         return this._call(name, 'sendButtonEvent', [{ button: name, action: 'PRESS' }, { button: name, action: 'RELEASE' }]);
     }
 
+    /** setTime; at least MIN_SEEK_MS (G23, Bluetooth: a seek to 0 snapped back to where it was, any other time took) */
     seek(toMs) {
-        return this._call('SEEK', 'setTime', [{ newTimeElapsed: Math.max(0, Math.round(toMs)) }]);
+        return this._call('SEEK', 'setTime', [{ newTimeElapsed: seekTarget(toMs) }]);
     }
 
     /**
@@ -341,4 +345,4 @@ class Players extends EventEmitter {
     }
 }
 
-module.exports = { Players, MP, INSTANCES, FIELDS, METHODS, AM, AM_INSTANCE, AM_METHODS, parseItems, parseTime, parseState, verdict };
+module.exports = { Players, MP, INSTANCES, FIELDS, METHODS, AM, AM_INSTANCE, AM_METHODS, MIN_SEEK_MS, seekTarget, parseItems, parseTime, parseState, verdict };

@@ -3,7 +3,7 @@ const { test, assert, app, kit, writePreview } = require('./h');
 const T = app('tile');
 const { Recorder, setImage, play } = kit('record');
 const { Canvas } = kit('canvas');
-const SAFE = [0.09, 0.2, 0.16];
+const SAFE = [0.13, 0.2, 0.19];
 const SW = { size: [384, 256], scale: 2, safe: SAFE };
 const model = { source: 'demo', iface: 'ok', hasTrack: true, title: 'Nachtfahrt über München – ein sehr langer Titel', artist: 'Die Glasbläser', album: 'Lichter', trackKey: '1', elapsedMs: 94000, totalMs: 243000, paused: false, coverId: 'x' };
 function fakeScene(L) { const d = new Uint8Array(L.w * L.h * 4); for (let i = 0; i < d.length; i += 4) { d[i] = 120; d[i + 1] = 40; d[i + 2] = 90; d[i + 3] = 255; } return d; }
@@ -33,7 +33,7 @@ test('Vorschauen: hochkant, ohne Wiedergabe, ohne Daten', () => {
 });
 test('cells klein und groß', () => {
     const c = T.cells(model, false);
-    assert.strictEqual(c.Title[0], 'Nachtfahrt ueber Muenchen - ein sehr langer Titel');
+    assert.strictEqual(c.Title[0], 'Nachtfahrt über München – ein sehr langer Titel');   // umlauts: the kit sends them (widget-text.js)
     assert.deepStrictEqual(c.Progress, [39, 'Float']);
     assert.deepStrictEqual(c.ProgressbarVisible, [true, 'Bool']);
     assert.strictEqual(c.TimeRemaining[0], '-2:29');
@@ -63,18 +63,21 @@ test('geom: Werte aus dem Vertrag (Szene, Cover, Schatten, Schlüssel)', () => {
     assert.strictEqual(L.key, 'tile-side-768x512');
     assert.strictEqual(L.bright, 0.55); assert.strictEqual(L.sat, 1.5);
     assert.strictEqual(L.vignette, 0); assert.strictEqual(L.bottomShade, 0);   // no dark band of our own
-    assert.strictEqual(L.cover.r, 7 * k);
+    assert.strictEqual(L.cover.r, 6 * k);
     assert.deepStrictEqual(L.shadow, { dy: 7 * k, blur: 17 * k, alpha: 0.55 });
-    // side: cover height = content frame height minus the bar area (26k), left in the frame; the frame keeps
-    // clear of the HMI's top and bottom shade (safe = [x, top, bottom])
-    const x0 = Math.round(768 * 0.09), y0 = Math.round(512 * 0.2), y1 = 512 - Math.round(512 * 0.16);
-    assert.strictEqual(L.cover.x, x0); assert.strictEqual(L.cover.y, y0);
-    assert.strictEqual(L.cover.size, y1 - y0 - 26 * k);
-    assert.ok(L.times.y <= y1 && L.bar.y + L.bar.h < L.times.y, 'bar and times inside the frame');
+    // side: a small cover (62 % of the frame height) at the left of the frame, centred in it; the bar short, right
+    // of the cover under the text, its times' baseline on the cover's bottom edge (safe = [x, top, bottom])
+    const x0 = Math.round(768 * 0.13), y0 = Math.round(512 * 0.2), y1 = 512 - Math.round(512 * 0.19);
+    assert.strictEqual(L.cover.x, x0);
+    assert.strictEqual(L.cover.size, Math.round((y1 - y0) * 0.62));
+    assert.ok(Math.abs(L.cover.y + L.cover.size / 2 - (y0 + y1) / 2) <= 1, 'cover centred');
+    assert.strictEqual(L.text.x, x0 + L.cover.size + 14 * k);
+    assert.strictEqual(L.bar.x, L.text.x); assert.strictEqual(L.bar.w, 768 - x0 - L.text.x); assert.strictEqual(L.bar.h, 2.5 * k);
+    assert.ok(L.bar.w < 768 * 0.5, 'a short bar: ' + L.bar.w);
+    assert.strictEqual(L.times.y, L.cover.y + L.cover.size);
+    assert.ok(L.times.y <= y1 && L.bar.y + L.bar.h < L.times.y && L.text.cy < L.bar.y, 'text above the bar, all inside the frame');
     // the old frame without a bottom value still works (bottom 6 %)
     assert.strictEqual(T.geom({ size: [384, 256], scale: 1, safe: [0.07, 0.14] }).y1, 256 - Math.round(256 * 0.06));
-    // bar spans the full content width
-    assert.strictEqual(L.bar.x, x0); assert.strictEqual(L.bar.w, 768 - 2 * x0); assert.strictEqual(L.bar.h, 3 * k);
     const S = T.geom(STACK);
     assert.strictEqual(S.key, 'tile-stack-600x660');
     // stack: cover centred, 50 % of content width, capped at 55 % of content height
@@ -83,7 +86,7 @@ test('geom: Werte aus dem Vertrag (Szene, Cover, Schatten, Schlüssel)', () => {
     assert.ok(Math.abs(S.cover.x + S.cover.size / 2 - 300) <= 1);
     // scale defaults to 1
     const one = T.geom({ size: [384, 256], safe: SAFE });
-    assert.strictEqual(one.w, 384); assert.strictEqual(one.h, 256); assert.strictEqual(one.cover.r, 7);
+    assert.strictEqual(one.w, 384); assert.strictEqual(one.h, 256); assert.strictEqual(one.cover.r, 6);
     // a very wide tile caps the cover at the content height, square stays stack
     assert.strictEqual(T.geom({ size: [300, 300], scale: 1, safe: [0.07, 0.14] }).mode, 'stack');
 });
@@ -91,7 +94,7 @@ test('geom: Werte aus dem Vertrag (Szene, Cover, Schatten, Schlüssel)', () => {
 test('draw: Bild zuerst, alle Texte literal in np_*-Schriften und im sicheren Bereich, Titel mit …', () => {
     [T.geom(SW), T.geom(STACK)].forEach((L) => {
         setImage(7101, L.w, L.h, fakeScene(L));
-        const r = spy(L, model, 7101);
+        const r = spy(L, Object.assign({}, model, { title: model.title + ' mit noch viel mehr Worten, damit er auch klein nicht passt' }), 7101);
         assert.strictEqual(r.rec.words()[0], 18, 'first op is IMAGE');      // OP.IMAGE
         assert.ok(r.calls.length >= 4, L.mode + ': ' + r.calls.length);
         r.calls.forEach((c) => {
@@ -146,7 +149,7 @@ test('cells: Leerlauf, ohne Länge, Grenzen', () => {
     assert.deepStrictEqual(idle.Progress, [0, 'Float']);
     assert.deepStrictEqual(idle.TimeRemaining, ['', 'Text']);
     const c = T.cells(model, false);
-    assert.deepStrictEqual(c.TextRecordings, ['Die Glasblaeser', 'Text']);
+    assert.deepStrictEqual(c.TextRecordings, ['Die Glasbläser', 'Text']);
     assert.deepStrictEqual(c.TextCam, ['Lichter', 'Text']);
     assert.deepStrictEqual(c.TimeElapsed, ['1:34', 'Text']);
     const over = T.cells(Object.assign({}, model, { elapsedMs: 300000 }), false);

@@ -48,10 +48,13 @@ Eine iDrive-7-App (MGU, Zentraldisplay 1920×720), die das gerade laufende Lied 
   Knopf wieder laut dreht, startet die Musik ebenfalls.
 - **Im Auto geprüft (G23, Bluetooth):** Cover-Datei lesbar, ⏮ ⏭ und Spulen gehen, Pause/Weiter über das Stummschalten
   live getestet. CarPlay ist noch offen.
-- Die große Kachel hält Abstand zu den Rändern, die die HMI abschneidet, und zu ihrem eigenen dunklen Schatten oben
-  und unten (`startWidget.safe` = [seitlich, oben, unten]); sie hat keinen eigenen Schatten.
-- Die halbe Kachel zeigt Text in Textfeldern der HMI, die nur ASCII annehmen: Umlaute werden umschrieben (Ü → Ue). Die
-  große Kachel und das Vollbild zeichnen den Text als Bild, mit Umlauten.
+- Die große Kachel: Die HMI schneidet seitlich etwa 9 % und oben und unten etwa 8 % ab und legt oben und unten einen
+  eigenen dunklen Schatten darüber, den die App nicht entfernen kann. Der Inhalt bleibt davon weg (`startWidget.safe` =
+  [seitlich, oben, unten]): kleines Cover links, rechts Titel, Interpret und eine kurze Zeitleiste.
+- Die halbe Kachel zeigt Text in Textfeldern der HMI. Umlaute gehen dort über die Textliste der Kachel als StringId
+  (`kit/runtime/widget-text.js`, `startWidget.unicodeText`), wie BMWs eigene Medienkachel sie zeigt. Klappt das nicht,
+  schreibt der Kit sie um (Ü → Ue); das Log sagt einmal `widget text: Unicode ueber StringId` oder warum nicht.
+- Spulen ganz an den Anfang geht auf 0:01: Im G23 wurde `setTime(0)` nicht übernommen, jede andere Zeit schon.
 
 ## Aufbau
 

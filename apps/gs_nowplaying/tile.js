@@ -5,16 +5,16 @@
  * geom(sw)  -> scene layout L (contract in the plan): cover.js builds the opaque background scene
  *             from it (blurred cover, shade, shadow, sharp cover); draw() puts text and bar on top.
  * draw(rec, L, model, imgId) records one frame into a kit Recorder.
- * cells(model, big) -> the widget layout's own cells (ASCII only), empty on the big tile.
+ * cells(model, big) -> the widget layout's own cells (with umlauts, see clean()), empty on the big tile.
  *
  * Two layouts: 'side' for landscape tiles (the default 384x256: cover left, text right, bar across
  * the bottom) and 'stack' for portrait/square ones (as the mockup: cover top centre, text and bar
  * below). Everything stays inside the safe frame of app.json startWidget.safe = [x, top, bottom]: on the G23
- * (photo 2026-12-05) the HMI cuts about 5 % off each edge and lays its own dark shade over the top and the
- * bottom of the big tile; content under it looked cut off, so the frame keeps clear of both. The scene
- * has no bottom shade of its own any more.
+ * (photos 2026-12-05) the HMI cuts about 9 % off the left and right and 8 % off the top and bottom, and lays its
+ * own dark shade over the top and the bottom of the big tile; content under it looked cut off, so the frame
+ * keeps clear of both. The scene has no bottom shade of its own any more.
  */
-const { fmtTime, asciiFold, fit, clamp } = require('./fmt');
+const { fmtTime, fit, clamp } = require('./fmt');
 
 const WHITE = '#ffffff';
 const DIM = [255, 255, 255, 184];      // .72
@@ -25,7 +25,7 @@ const BG = '#101217';
 const PLACEHOLDER = '#262a33';
 const NOTE = '#3a404c';
 const CAP = 0.7;                       // cap height of the Ubuntu fonts, share of the size
-const SAFE = [0.09, 0.2, 0.16];        // x, top, bottom: clear of the HMI's cut edges and its top / bottom shade
+const SAFE = [0.13, 0.2, 0.19];        // x, top, bottom: clear of the HMI's cut edges (~9 % / ~8 %) and its shade
 
 function geom(sw) {
     sw = sw || {};
@@ -42,25 +42,32 @@ function geom(sw) {
         shadow: { dy: 7 * k, blur: 17 * k, alpha: 0.55 },
         x0, y0, x1, y1,
     };
-    // bar and times share one bottom band: times baseline just above y1, bar above the times
-    const timesSize = (mode === 'side' ? 10 : 10) * k;
-    const timesY = y1 - 2 * k;
-    const barH = 3 * k;
-    const barY = Math.round(timesY - timesSize * CAP - 6 * k - barH);
-    L.bar = { x: x0, y: barY, w: cw, h: barH };
-    L.times = { y: timesY, size: timesSize };
+    const timesSize = (mode === 'side' ? 9 : 10) * k;
+    const barH = (mode === 'side' ? 2.5 : 3) * k;
+    L.times = { size: timesSize };
 
     if (mode === 'side') {
-        const cs = ch - 26 * k;
-        L.cover = { x: x0, y: y0, size: cs, r: 7 * k };
+        // a small cover, centred in the frame; right of it title and artist, and under them a short bar with the
+        // times below it, its baseline on the cover's bottom edge (G23 photo 2026-12-05: a bar across the whole
+        // tile ran into the HMI's own shade at the bottom, the cover into the cut at the left)
+        const cs = Math.round(ch * 0.62);
+        const cy0 = Math.round(y0 + (ch - cs) / 2);
+        L.cover = { x: x0, y: cy0, size: cs, r: 6 * k };
         const tx = x0 + cs + 14 * k;
+        const timesY = cy0 + cs;
+        const barY = Math.round(timesY - timesSize * CAP - 6 * k - barH);
+        L.bar = { x: tx, y: barY, w: x1 - tx, h: barH };
+        L.times.y = timesY;
         L.text = {
             x: tx, w: x1 - tx, align: 'left', lines: 2,
-            cy: y0 + cs / 2,                        // block centred on the cover
-            titleSize: 17 * k, artistSize: 13 * k,
-            lineH: Math.round(17 * k * 1.18), gap: 8 * k,
+            cy: Math.round((cy0 + barY - 6 * k) / 2),    // block centred between the cover's top and the bar
+            titleSize: 14 * k, artistSize: 11 * k,
+            lineH: Math.round(14 * k * 1.2), gap: 6 * k,
         };
     } else {
+        const timesY = y1 - 2 * k;
+        L.bar = { x: x0, y: Math.round(timesY - timesSize * CAP - 7 * k - barH), w: cw, h: barH };
+        L.times.y = timesY;
         const cs = Math.round(Math.min(cw * 0.5, ch * 0.55));
         L.cover = { x: Math.round((w - cs) / 2), y: y0, size: cs, r: 8 * k };
         L.text = {
@@ -146,6 +153,10 @@ function draw(rec, L, model, imgId) {
     }
 }
 
+/** Text for a widget cell: one line, with umlauts (app.json startWidget "unicodeText": the kit sends non-ASCII
+ * text through the widget's string bundle, kit/runtime/widget-text.js; if that fails it folds ä -> ae itself). */
+function clean(s) { return s === null || s === undefined ? '' : String(s).replace(/\s+/g, ' ').trim(); }
+
 /** The widget layout's own cells. The small tile shows them; on the big one the picture says it all. */
 function cells(model, big) {
     const m = model || {}, on = !big;
@@ -154,13 +165,13 @@ function cells(model, big) {
     const el = bar ? clamp(typeof m.elapsedMs === 'number' ? m.elapsedMs : 0, 0, total) : 0;
     let title = '', artist = '';
     if (has) {
-        title = asciiFold(m.title) || asciiFold(m.artist);
-        artist = asciiFold(m.title) ? asciiFold(m.artist) : '';
+        title = clean(m.title) || clean(m.artist);
+        artist = clean(m.title) ? clean(m.artist) : '';
     } else title = 'Keine Wiedergabe';
     return {
         Title: [on ? title : '', 'Text'],
         TextRecordings: [on ? artist : '', 'Text'],
-        TextCam: [on && has ? asciiFold(m.album) : '', 'Text'],
+        TextCam: [on && has ? clean(m.album) : '', 'Text'],
         ProgressbarVisible: [on && bar, 'Bool'],
         Progress: [on && bar ? Math.round(clamp(el / total, 0, 1) * 100) : 0, 'Float'],
         TimeElapsed: [on && bar ? fmtTime(el) : '', 'Text'],

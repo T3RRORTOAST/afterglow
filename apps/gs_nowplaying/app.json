@@ -2,7 +2,7 @@
   "id": "gs_nowplaying",
   "title": "Now Playing",
   "description": "Zeigt das laufende Lied (Bluetooth und alles, was die HMI als Medium führt): Startbildschirm-Kachel mit Cover und Zeitleiste, Vollbild mit unscharfem Cover-Hintergrund und Ruhemodus für Nachtfahrten. Nur Anzeige, keine Steuerung.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -74,6 +74,7 @@
       0.2,
       0.16
     ],
+    "unicodeText": true,
     "cells": {
       "Title": [
         "",

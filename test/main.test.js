@@ -101,7 +101,8 @@ test('main: Demo, Kachel, Vollbild und Diagnose zusammen (GPU-Vollbild)', () => 
     writePreview('main-tile', big2);
     assert.strictEqual(await st.widgetFn({ spawnId: 2, big: false, size: 1, visible: true }), null);
     const title = st.cells.filter((c) => c[0] === 2 && c[1] === 'Title').pop();
-    assert.ok(title && title[2].length > 0 && /^[\x20-\x7e]*$/.test(title[2]), JSON.stringify(title));
+    // the half tile's cells: the text as it is, with umlauts (the kit's widget-text.js sends it as a StringId)
+    assert.ok(title && title[2] === 'Nachtfahrt über München', JSON.stringify(title));
     // controller: held while full screen; a long press while awake opens the diagnosis - in this screen
     await wait(250);
     assert.deepStrictEqual(st.grabs.slice(-1), [true]);

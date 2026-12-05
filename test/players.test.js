@@ -113,17 +113,19 @@ test('players: Tasten als PRESS und RELEASE, Spulen mit setTime, an die gezeigte
     pl._put('ExternalDeviceBtA', 'playerState', 'PLAYER_STATE_PLAY');
     assert.strictEqual(await pl.button('ITEM_NEXT'), 'OK');
     assert.strictEqual(await pl.seek(123456.4), 'OK');
+    assert.strictEqual(await pl.seek(0), 'OK');                          // the start: 0:01 (0 was not taken on the G23)
     assert.deepStrictEqual(sent, [
         ['ExternalDeviceBtA', 'sendButtonEvent', { button: 'ITEM_NEXT', action: 'PRESS' }],
         ['ExternalDeviceBtA', 'sendButtonEvent', { button: 'ITEM_NEXT', action: 'RELEASE' }],
         ['ExternalDeviceBtA', 'setTime', { newTimeElapsed: 123456 }],
+        ['ExternalDeviceBtA', 'setTime', { newTimeElapsed: 1000 }],
     ]);
     signals.call = () => Promise.resolve({ EntError: 'NOT_SUPPORTED' });
     assert.strictEqual(await pl.button('PAUSE'), 'NOT_SUPPORTED');
     signals.call = () => Promise.reject(new Error('timeout'));
     assert.strictEqual(await pl.button('PLAY'), 'timeout');
     const st = pl.stats();
-    assert.strictEqual(st.counts.callErrors, 3);                       // (with the first one: no source yet)
+    assert.strictEqual(st.counts.callErrors, 3);   // (KEINE_QUELLE, NOT_SUPPORTED, timeout)                       // (with the first one: no source yet)
     assert.strictEqual(st.lastCall.verdict, 'timeout');
 });
 
