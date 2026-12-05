@@ -1,0 +1,44 @@
+{
+  "id": "gs_nowplaying",
+  "title": "Now Playing",
+  "description": "Zeigt das laufende Lied (Bluetooth und alles, was die HMI als Medium führt): Startbildschirm-Kachel mit Cover und Zeitleiste, Vollbild mit unscharfem Cover-Hintergrund und Ruhemodus für Nachtfahrten. Nur Anzeige, keine Steuerung.",
+  "version": "0.1.0",
+  "startType": "autostart",
+  "vendor": "custom",
+  "loggingId": "OAB2",
+  "iconGlyph": "NP",
+  "signals": {
+    "de.bmw.infotainment.hmi.hmimediastate.HmiMediaState": {
+      "_optional": "laufendes Medium: Titel, Interpret, Position und Cover",
+      "_instances": "HMI_CID",
+      "playerMetadata": "rs",
+      "trackProgress": "rs",
+      "coverArt": "rs"
+    }
+  },
+  "startWidget": {
+    "comment": "Glas-Kachel. Das Bild geht in BackgroundImage1; die HMI skaliert es auf die große Kachel und schneidet etwa 5 % jedes Rands ab. size folgt dem im G23 gemessenen Seitenverhältnis (offen).",
+    "name": "Now Playing",
+    "layout": "LT_Table_OnlineApps_DriveRecorderWidget",
+    "image": "BackgroundImage1",
+    "scale": 2,
+    "size": [384, 256],
+    "safe": [0.07, 0.14],
+    "cells": {
+      "Title": ["", "Text"],
+      "ErrorInfo": [false, "Bool"],
+      "background": [true, "Bool"],
+      "ProgressbarVisible": [false, "Bool"],
+      "TextRecordings": ["", "Text"]
+    }
+  },
+  "screens": [
+    { "name": "PLAYER", "kind": "canvas", "title": "Now Playing", "chrome": false },
+    { "name": "DIAG", "kind": "canvas", "title": "Diagnose" }
+  ],
+  "settings": [
+    {"key": "demo", "label": "Demo-Daten", "type": "choice", "default": "auto",
+     "options": [["auto", "Auto"], ["on", "Immer"], ["off", "Nie"]]},
+    {"key": "idle", "label": "Ruhemodus", "type": "bool", "default": true}
+  ]
+}
