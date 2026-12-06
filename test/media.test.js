@@ -22,7 +22,7 @@ test('media: Pause nach 2 s Stillstand', () => {
     const s = md.state();
     assert.ok(s.paused); assert.strictEqual(s.elapsedMs, 50000);
 });
-test('media: Cover gehört zum Lied, altes Cover 3 s beim Wechsel', () => {
+test('media: Cover gehört zum Lied, altes Cover 6 s beim Wechsel', () => {
     const c = clock(), md = new Media({ now: c.now });
     const got = []; md.on('cover', (x) => got.push(x));
     md.onMeta(meta('T1', 'A', 1));
@@ -31,7 +31,9 @@ test('media: Cover gehört zum Lied, altes Cover 3 s beim Wechsel', () => {
     assert.ok(id1 && got.length === 1);
     md.onMeta(meta('T2', 'A', 2));
     assert.strictEqual(md.state().coverId, id1);
-    c.add(3100);
+    c.add(5900);
+    assert.strictEqual(md.state().coverId, id1, 'still the old one after 5.9 s');
+    c.add(200);
     assert.strictEqual(md.state().coverId, null);
 });
 test('media: Fond-Senke wird ignoriert', () => {
@@ -220,7 +222,7 @@ test('media: Play/Pause sofort sichtbar, Spulen hält die neue Position', () => 
     md.onPlayer(snap({ elapsedMs: 202000, timeAt: c.now() + 400 }));
     assert.strictEqual(md.state().elapsedMs, 202000);
 });
-test('media: Cover-Datei des MediaPlayer-Lieds wird gezeigt, beim Wechsel 3 s das alte', () => {
+test('media: Cover-Datei des MediaPlayer-Lieds wird gezeigt, beim Wechsel 6 s das alte', () => {
     const c = clock(), md = new Media({ now: c.now });
     const got = []; md.on('cover', (x) => got.push(x));
     md.onPlayer(snap());
@@ -230,7 +232,7 @@ test('media: Cover-Datei des MediaPlayer-Lieds wird gezeigt, beim Wechsel 3 s da
     assert.ok(md.cover(id).length === 6);
     md.onPlayer(snap({ title: 'Next', tkey: 'BtA|Next|Band|2' }));
     assert.strictEqual(md.state().coverId, id);
-    c.add(3500);
+    c.add(6500);
     assert.strictEqual(md.state().coverId, null);
     md.onPlayerCover({ tkey: 'other', bytes: Buffer.from([1]) });  // another track's cover: not shown
     assert.strictEqual(md.state().coverId, null);
@@ -240,4 +242,30 @@ test('media: overlap vergleicht Namen tolerant', () => {
     assert.ok(overlap(['Innerbloom XI', ''], ['', 'innerbloom xi']));
     assert.ok(!overlap(['Radio Song', 'Sender'], ['Innerbloom', 'Band']));
     assert.ok(!overlap([''], ['']));
+});
+
+test('media: dasselbe Bild für ein neues Lied behält seine id (G23: Cover-Datei zuerst noch mit dem alten Bild)', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    const A = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), B = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9]);
+    md.onPlayer(snap());
+    md.onPlayerCover({ tkey: snap().tkey, bytes: A });
+    const idA = md.state().coverId;
+    // next song: its cover file is read at once and still holds the old picture -> same id, no new picture
+    md.onPlayer(snap({ title: 'Next', tkey: 'BtA|Next|Band|2' }));
+    md.onPlayerCover({ tkey: 'BtA|Next|Band|2', bytes: Buffer.from(A) });
+    assert.strictEqual(md.state().coverId, idA);
+    // the file rewritten ~2 s later: the new picture, a new id
+    c.add(2000);
+    md.onPlayerCover({ tkey: 'BtA|Next|Band|2', bytes: B });
+    const idB = md.state().coverId;
+    assert.ok(idB && idB !== idA);
+    assert.ok(md.cover(idB).equals(B));
+    // HmiMediaState: a cover equal to a stored one takes that id too
+    const h = new Media({ now: c.now });
+    h.onMeta(meta('T1', 'A', 1));
+    h.onCover({ totalSize: 3, offset: 0, coverArt: [1, 2, 3], coverArtId: 5, trackId: 1, sink: 0 });
+    const h1 = h.state().coverId;
+    h.onMeta(meta('T2', 'A', 2));
+    h.onCover({ totalSize: 3, offset: 0, coverArt: [1, 2, 3], coverArtId: 6, trackId: 2, sink: 0 });
+    assert.strictEqual(h.state().coverId, h1);
 });

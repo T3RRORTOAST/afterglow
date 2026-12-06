@@ -23,7 +23,8 @@ const INSTANCE = 'HMI_CID';
 
 const PAUSE_MS = 2000;          // elapsed standing still this long = paused
 const EMPTY_MS = 5000;          // empty metadata this long = nothing playing
-const PREV_COVER_MS = 3000;     // keep the old cover this long after a track change
+const PREV_COVER_MS = 6000;     // keep the old cover this long after a track change (the car names the new cover file
+                                // only after ~2 s, reads it again 1.5 s later if needed, and decodes it in ~0.4 s)
 const RUN_MAX_MS = 1500;        // extrapolate elapsed at most this far
 const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const KEEP_COVERS = 2;
@@ -209,12 +210,13 @@ class Media extends EventEmitter {
         this.counts.covers++;
         this.lastCover = { bytes: r.bytes.length, head: hex(head, 4) };
         const trackId = v.trackId === undefined ? null : v.trackId;
-        this.store = this.store.filter((c) => c.id !== r.id);
-        this.store.push({ id: r.id, bytes: r.bytes, trackId });
+        const same = this._sameAs(r.bytes), id = same || r.id;
+        this.store = this.store.filter((c) => c.id !== id);
+        this.store.push({ id, bytes: r.bytes, trackId });
         while (this.store.length > KEEP_COVERS) this.store.shift();
-        if (this.hasTrack && sameId(trackId, this.trackId)) { this.coverId = r.id; this.noCover = false; }
-        this.log.info('media: cover ' + r.bytes.length + ' B ' + fmtOf(head));
-        this.emit('cover', { id: r.id, bytes: r.bytes });
+        if (this.hasTrack && sameId(trackId, this.trackId)) { this.coverId = id; this.noCover = false; }
+        this.log.info('media: cover ' + r.bytes.length + ' B ' + fmtOf(head) + (same ? ' (same picture as before)' : ''));
+        this.emit('cover', { id, bytes: r.bytes });
         this._changed();
     }
 
@@ -239,7 +241,8 @@ class Media extends EventEmitter {
     onPlayerCover(c) {
         if (!c || !c.bytes || !c.bytes.length) return;
         if (c.bytes.length > MAX_COVER_BYTES) { this.counts.tooBig++; return; }
-        const t = this.now(), id = 'mp' + (++this.mpCovers), head = c.bytes.slice(0, 4);
+        const same = this._sameAs(c.bytes);
+        const t = this.now(), id = same || 'mp' + (++this.mpCovers), head = c.bytes.slice(0, 4);
         this.counts.covers++;
         this.lastCover = { bytes: c.bytes.length, head: hex(head, 4) };
         this.lastCoverAt = t;
@@ -247,9 +250,23 @@ class Media extends EventEmitter {
         this.store.push({ id, bytes: c.bytes, trackId: 'mp:' + c.tkey });
         while (this.store.length > KEEP_COVERS) this.store.shift();
         if (this.mpv && this.mpv.tkey === c.tkey) this.mpv.coverId = id;
-        this.log.info('media: cover ' + c.bytes.length + ' B ' + fmtOf(head) + ' (MediaPlayer)');
+        this.log.info('media: cover ' + c.bytes.length + ' B ' + fmtOf(head) + ' (MediaPlayer' + (same ? ', same picture as before' : '') + ')');
         this.emit('cover', { id, bytes: c.bytes });
         this._changed();
+    }
+
+    /**
+     * The id of a stored cover with exactly these bytes, or null. A picture that comes again (the next song of the same
+     * album; or, on the G23, the cover file read for a new song while it still holds the old picture - it is rewritten
+     * ~2 s later) keeps its id: the page neither builds it again nor fades from it to itself.
+     */
+    _sameAs(bytes) {
+        const b = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
+        for (let i = this.store.length - 1; i >= 0; i--) {
+            const s = this.store[i].bytes;
+            if (s.length === b.length && (Buffer.isBuffer(s) ? s : Buffer.from(s.buffer, s.byteOffset, s.length)).equals(b)) return this.store[i].id;
+        }
+        return null;
     }
 
     /** play / pause was pressed: show the new state at once (until the source says so) */

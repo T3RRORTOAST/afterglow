@@ -104,6 +104,16 @@ function stepped(m) {
 }
 
 /**
+ * The cover entry the page's scenes show for model m: the decoded one (e), or - while m's cover is still being
+ * decoded (~0.4 s on the car) - the one shown so far (held), not the empty glass: else a new song faded to the glass
+ * and from there to its cover, two fades where one belongs. A cover that failed or is not there shows the glass.
+ */
+function sceneEntry(m, e, covers, held) {
+    if (e || !m.coverId) return e || null;
+    return covers.pending && covers.pending.has(m.coverId) ? held || null : null;
+}
+
+/**
  * Scene slots: an image id holds the scene of one cover entry in one layout. set() uploads only when
  * that pair changes; drop() lets a slot's picture go (also the kit's copy: imageById keeps no pixels for it).
  * A front (cover.js front: premultiplied, see-through, { x, y, w, h, data }) goes up with premul; img null
@@ -216,6 +226,7 @@ mgu.run({
         }
 
         const slots = Slots();
+        let heldEntry = null;                            // the cover entry the page shows (its scenes are up)
         /** the cover entry to show for model m (null: neutral glass) and its key */
         const shownEntry = (m) => {
             if (!m.coverId) return null;
@@ -470,7 +481,7 @@ mgu.run({
         });
         /** scenes for the cover to show in layouts LA/LI; the cross-fade starts once they are there */
         function playerScenes(m, LA, LI, now, withGlow) {
-            const e = shownEntry(m);
+            const e = sceneEntry(m, shownEntry(m), covers, heldEntry);
             const key = (e ? e.id : 'none') + '|' + LA.key + (withGlow ? '|glow' : '');
             if (key === shownKey || sceneBusy) return;
             sceneBusy = true;
@@ -515,6 +526,7 @@ mgu.run({
                 if (e && palId !== e.id) { if (!e.pal) e.pal = glow.palette(e.sharp); pal = e.pal; palId = e.id; }
                 if (!e) { pal = null; palId = null; }
                 if (!sameCover) player.cover(e ? e.id : 'none', Date.now());
+                heldEntry = e;
                 if (built) log.info('scenes: ' + built + ' built in ' + ms + ' ms' + (fa ? ' (glow fronts ' + fa.w + 'x' + fa.h + ' + ' + (fi ? fi.w + 'x' + fi.h : '-') + ')' : '') + (gcMs >= 0 ? ', gc ' + gcMs + ' ms' : ''));
                 shownKey = key;
             };
@@ -665,4 +677,4 @@ mgu.run({
     },
 });
 
-module.exports = { ccuEvent, stepped, headFormat };
+module.exports = { ccuEvent, stepped, headFormat, sceneEntry };

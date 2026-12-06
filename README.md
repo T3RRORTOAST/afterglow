@@ -19,7 +19,11 @@ An iDrive 7 app (MGU, central display 1920×720) that shows the song that is pla
 - **Glow (optional):** soft clouds in the cover's colours drift slowly behind the cover. *Calm* (the default) or
   *Lively* (stronger, more saturated and faster), or off.
 - **Soft song changes:** a new cover fades in over 1.5 s (eased in and out); the glow's colours fade with it, each
-  cloud from its old colour to its new one, while the clouds keep their paths.
+  cloud from its old colour to its new one, while the clouds keep their paths. One fade per song (0.6.1): while the new
+  cover is decoded the old one stays (0.6.0 faded to the empty glass and back), and a picture that comes again keeps
+  its id - the next song of the same album, or the G23's cover file, which for a new song first still holds the old
+  picture and is rewritten ~2 s later (0.6.0 faded from the old cover to itself). The old cover is kept up to 6 s
+  after a song change while the new one is on its way.
 - **No home-screen tile** (since 0.6.0): drawing it and handing it to the HMI as a PNG every second cost the page
   60–140 ms each time in the car, also while the full screen showed. The app is opened from the app menu.
 - **Controls in the full screen** (GPU renderer): tap ⏮ ⏯ ⏭, or turn the controller (a ring moves over the three

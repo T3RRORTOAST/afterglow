@@ -686,3 +686,14 @@ test('main: Sprache der HMI (HMIContext) - DEUTSCH macht Seite und Blatt deutsch
         assert.strictEqual(lang.get(), 'en');
     } finally { lang.set('en'); }
 }));
+
+test('main: sceneEntry - während das neue Cover dekodiert wird, bleibt das gezeigte (keine Blende über das leere Glas)', () => {
+    const { sceneEntry } = main;
+    const held = { id: 'old' }, e = { id: 'new' };
+    const covers = { pending: new Map([['new', Promise.resolve()]]) };
+    assert.strictEqual(sceneEntry({ coverId: 'new' }, e, covers, held), e, 'decoded: the new one');
+    assert.strictEqual(sceneEntry({ coverId: 'new' }, null, covers, held), held, 'decoding: the old one stays');
+    assert.strictEqual(sceneEntry({ coverId: 'new' }, null, covers, null), null, 'nothing shown yet: glass');
+    assert.strictEqual(sceneEntry({ coverId: 'gone' }, null, covers, held), null, 'not decoding (failed): glass');
+    assert.strictEqual(sceneEntry({ coverId: null }, null, covers, held), null, 'no cover: glass');
+});
