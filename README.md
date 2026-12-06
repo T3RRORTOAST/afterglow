@@ -1,16 +1,74 @@
-# Now Playing (`gs_nowplaying`)
+<div align="center">
 
-<img src="apps/gs_nowplaying/icon.png" width="70" align="right" alt="App icon">
+<img src="docs/media/banner.jpg" width="100%" alt="Afterglow – Your music, in colour.">
 
-An iDrive 7 app (MGU, central display 1920×720) that shows the song that is playing, in a modern way:
+A calm full-screen *Now Playing* for BMW iDrive 7. The colours of the album cover drift as a soft glow across the
+whole display – and flow into the next song's colours when the track changes.
 
-![Full screen: cover on the left, title, timeline and buttons on the right](docs/screenshots/player.jpg)
+![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
+![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.6.4-ff3d8b?style=flat-square)
+![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
+![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
-| Idle mode | Controls on the left |
-|---|---|
-| ![Idle mode: only the cover](docs/screenshots/player-idle.jpg) | ![Mirrored](docs/screenshots/player-left.jpg) |
+<a href="docs/media/afterglow-classic.mp4"><img src="docs/media/afterglow-hero.webp" width="100%" alt="Afterglow: the lively glow changes colour with three songs – pink, blue, orange"></a>
 
-<sub>Rendered with the app's own drawing code (`P.draw`); the cover and the song are made up.</sub>
+<sub>▶ <a href="docs/media/afterglow-classic.mp4">Watch in full quality</a> (MP4, 1920×720) · rendered with the app's own
+drawing code · the songs and covers are made up</sub>
+
+</div>
+
+## ✨ What it does
+
+- 🌈 **A glow made from your cover.** Soft clouds in the album's colours drift slowly behind the cover and across the
+  screen. *Calm* or *Lively* – or off, if you just want the cover.
+- 🎵 **Every song brings its own light.** When the track changes, the cover cross-fades and every cloud flows from the
+  old colour to the new one. Nothing jumps, nothing flashes.
+- 🌙 **Made for night drives.** After a few seconds without input everything but the cover fades away and the screen
+  dims. The *Night* design is pure black with a faint halo.
+- 🎨 **Eight designs.** Classic, Stage, Cinema, Ring, Vinyl, Wave, Night and Colour field – each one lit by the glow.
+- 🫧 **Nothing in the way.** Just play/pause, skip and a timeline you can drag. Settings and diagnosis hide behind
+  invisible corners.
+- 🎛️ **Touch or iDrive controller**, in English or German – following the car's language.
+
+## 🎨 One cover, one mood
+
+The glow takes its colours from the cover itself, so every album fills the car with its own light:
+
+| | | |
+|:---:|:---:|:---:|
+| ![Pink glow from a synthwave cover](docs/media/world-pink.jpg) | ![Blue glow from an ocean cover](docs/media/world-blue.jpg) | ![Orange glow from a fire cover](docs/media/world-orange.jpg) |
+| **Neon** – violet and pink | **Blue hour** – navy and cyan | **Ember** – red and gold |
+
+## 🎬 Cinema
+
+The cover fills the right side of the screen and melts into the dark, the glow breathing around it:
+
+<a href="docs/media/afterglow-cinema.mp4"><img src="docs/media/afterglow-cinema.webp" width="100%" alt="Cinema design with the lively glow and three song changes"></a>
+
+## 🖼️ Eight designs
+
+![All eight designs with the lively glow](docs/media/designs-glow.jpg)
+
+## 🌙 Idle mode
+
+When you leave it alone, only the cover stays – centred, softly lit, with a hairline for the time. Any touch or turn
+of the controller brings everything back.
+
+![Idle mode: only the cover](docs/screenshots/player-idle.jpg)
+
+## 🚗 What you need
+
+- A BMW with **iDrive 7** (MGU) and the central display (1920×720), e.g. a G-series car before its facelift.
+- The community **Store** on the head unit, with this repo as a source (see [Installation](#installation)).
+- The renderer `idrive7-renderd` (2.1.11 or newer) and `mgu-inputgate` – the Store installs them.
+
+Open **Afterglow** from the app menu. Tap the top-left corner (or push the controller up) for the settings.
+
+---
+
+<details>
+<summary><b>📖 How it behaves in detail</b> (for the curious)</summary>
 
 - **Full screen for night drives:** the cover on the left; title, artist, album, timeline and buttons on the right, over
   a blurred cover background. After 8 s without input (adjustable, can be switched off) the **idle mode** follows:
@@ -38,12 +96,14 @@ An iDrive 7 app (MGU, central display 1920×720) that shows the song that is pla
   song jumps there.
 - **English and German**, following the car's display language (see [Language](#language)).
 
-## Designs
+</details>
+
+## The designs in detail
 
 The full screen comes in eight designs (setting **Design**). Idle mode is the same in all of them: only the cover in
 the middle (on black in "Night").
 
-![The eight designs](docs/screenshots/designs.jpg)
+![The eight designs](docs/media/designs-glow.jpg)
 
 | # | Design | Layout | Timeline |
 |---|---|---|---|

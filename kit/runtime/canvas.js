@@ -63,7 +63,10 @@ class Canvas {
     }
 
     /** Draw an opaque RGBA image (sw x sh bytes) scaled into x, y, w, h, nearest pixel. */
-    drawImage(src, sw, sh, x, y, w, h, premul) {
+    drawImage(src, sw, sh, x, y, w, h, premul, alpha) {
+        // alpha (now-playing patch): the recording's alpha (record.js ALPHA), as the renderer applies it to a picture
+        const ga = alpha === undefined || alpha >= 1 ? 1 : Math.max(0, alpha);
+        if (ga <= 0) return this;
         const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y));
         const x1 = Math.min(this.w, Math.round(x + w)), y1 = Math.min(this.h, Math.round(y + h));
         if (x1 <= x0 || y1 <= y0) return this;
@@ -77,9 +80,20 @@ class Canvas {
                     // premultiplied RGBA over what is there (as the renderer's format-1 pixmaps)
                     const a = src[si + 3];
                     if (!a) continue;
+                    if (ga < 1) {
+                        const f = 1 - a * ga / 255;
+                        d[di] = Math.min(255, src[si] * ga + d[di] * f); d[di + 1] = Math.min(255, src[si + 1] * ga + d[di + 1] * f); d[di + 2] = Math.min(255, src[si + 2] * ga + d[di + 2] * f);
+                        d[di + 3] = 255;
+                        continue;
+                    }
                     const f = (255 - a) / 255;
                     d[di] = Math.min(255, src[si] + d[di] * f); d[di + 1] = Math.min(255, src[si + 1] + d[di + 1] * f); d[di + 2] = Math.min(255, src[si + 2] + d[di + 2] * f);
                     d[di + 3] = 255;
+                    continue;
+                }
+                if (ga < 1) {
+                    const f = 1 - ga;
+                    d[di] = src[si] * ga + d[di] * f; d[di + 1] = src[si + 1] * ga + d[di + 1] * f; d[di + 2] = src[si + 2] * ga + d[di + 2] * f; d[di + 3] = 255;
                     continue;
                 }
                 d[di] = src[si]; d[di + 1] = src[si + 1]; d[di + 2] = src[si + 2]; d[di + 3] = 255;
@@ -616,7 +630,7 @@ class ScaledCanvas {
     polyline(pts, width, c) { this.canvas.polyline(this._pts(pts), width * this.k, c); return this; }
     stroke(pts, width, c) { this.canvas.stroke(this._pts(pts), width * this.k, c); return this; }
     fillUnder(pts, baseY, c) { this.canvas.fillUnder(this._pts(pts), baseY * this.k, c); return this; }
-    drawImage(src, sw, sh, x, y, w, h, premul) { const k = this.k; this.canvas.drawImage(src, sw, sh, x * k, y * k, w * k, h * k, premul); return this; }
+    drawImage(src, sw, sh, x, y, w, h, premul, alpha) { const k = this.k; this.canvas.drawImage(src, sw, sh, x * k, y * k, w * k, h * k, premul, alpha); return this; }
     shadedTriangle(pts, cols) { this.canvas.shadedTriangle(this._pts(pts), cols); return this; }
     blit(src, x, y) { return this.drawImage(src.d, src.w, src.h, x, y, src.w, src.h); }
     text(str, x, y, size, c, opts) {
