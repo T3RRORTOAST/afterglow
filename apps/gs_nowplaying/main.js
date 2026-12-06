@@ -46,11 +46,15 @@ const W = 1600, H = 520;                         // the app's logical page (soft
  * stays where it is for the cross-fade (no second upload of 11+ MB); once the fade is over, that set lets its
  * pictures go (Slots.drop) until the next cover.
  */
-const PAIRS = [{ awake: 7102, idle: 7103, fa: 7106, fi: 7107 }, { awake: 7104, idle: 7105, fa: 7108, fi: 7109 }];
+// (ca / ci: the fronts' opaque cores, cover.js front)
+const PAIRS = [{ awake: 7102, idle: 7103, fa: 7106, fi: 7107, ca: 7110, ci: 7111 }, { awake: 7104, idle: 7105, fa: 7108, fi: 7109, ca: 7112, ci: 7113 }];
 const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
 const STEP_MS = 500;                             // time step of frames that don't animate (same frame = not sent)
 const FLASH_MS = 150;                            // a pressed button lights up this long
 const LONG_MS = 1000;                            // a press held this long opens the diagnosis
+// the settings sheet's colours: calm, as the page (the kit's theme is the M red; the sections and texts in app.json)
+const SHEET_THEME = { bg: '#0b0c10', text: '#eceef2', dim: '#8a8f99', sel: '#4c7fd6', accent: '#4c7fd6' };
+const SETTINGS_TRIES = 10, SETTINGS_RETRY_MS = 150; // the settings sheet: tried again this often while the renderer isn't ready
 const BUTTONS = ['prev', 'play', 'next'];        // the controller's ring, left to right
 const MEM_SAMPLE_MS = 5000;                       // the highest RSS: sampled this often
 const MEM_LOG_MS = 60000;                         // and logged this often
@@ -289,15 +293,46 @@ mgu.run({
         }
         /**
          * The settings, drawn over the page by the renderer (kit sheet.js: the knob and touch go to the list until
-         * Fertig); without the renderer the HMI's own settings screen.
+         * Fertig, which goes back to the player). The HMI's own settings screen only without a renderer.
+         *
+         * 0.6.2 in the car opened the HMI's screen over the player once instead (when the kit refused the sheet):
+         * the app name and that screen's title over each other, its back arrow to the app list. Now, with a
+         * renderer: the player was pressed, so it is in front - an HMI report that says otherwise (covered by a
+         * popup, its settings screen shown) is out of date and set right; a renderer not ready yet is tried again
+         * for 1.5 s; the HMI's screen never. Why the sheet could not open is logged.
          */
-        function openSettings() {
-            const sh = listSheet(settings, lang.t('Settings'), { version: spec.version, words: { Done: lang.t('Done'), Back: lang.t('Back') },
+        let settingsRetry = null;
+        function openSettings(tries) {
+            if (settingsOpen) return;
+            clearTimeout(settingsRetry); settingsRetry = null;
+            const sh = listSheet(settings, lang.t('Settings'), { version: spec.version, heading: true, theme: SHEET_THEME,
+                words: { Done: lang.t('Done'), Back: lang.t('Back'), Version: lang.t('Version') },
                 fonts: { text: 'np_label', bold: 'np_bold' } });     // (the kit's own fonts have no umlauts)
             sh.onClose = () => { settingsOpen = false; player.input(Date.now()); log.info('settings: closed'); kick(); };
             ringOn = false;
-            if (ctx.sheet && ctx.sheet(sh)) { settingsOpen = true; log.info('settings: open'); return; }
-            log.info('settings: the HMI\'s screen (no renderer sheet)');
+            const tryOpen = () => !!(ctx.sheet && ctx.sheet(sh));
+            const d = ctx.display;
+            const why = () => (d ? ['ready ' + !!(d.gpu && d.gpu.ready), 'blocked ' + !!d.blocked, 'shown ' + ui.isVisible('PLAYER'),
+                'focus ' + (!ui.hasFocus || ui.hasFocus('PLAYER')), 'hmi settings ' + ui.isVisible('SETTINGS')].join(', ') : 'no display');
+            let ok = tryOpen();
+            if (!ok && ui.isVisible('PLAYER')) {
+                const stale = [];
+                if (ui.isVisible('SETTINGS') && ui._setVisible) { stale.push('settings screen shown'); ui._setVisible('SETTINGS', false); }
+                if (ui.hasFocus && !ui.hasFocus('PLAYER') && ui._setFocus) { stale.push('covered'); ui._setFocus('PLAYER', true); }
+                if (stale.length) {
+                    log.info('settings: the player was pressed, so it is in front; the HMI said ' + stale.join(', ') + ' - set right');
+                    ok = tryOpen();
+                }
+            }
+            if (ok) { settingsOpen = true; log.info('settings: open'); kick(); return; }
+            if (d && d.gpu) {
+                const n = (tries || 0) + 1;
+                if (n === 1) log.info('settings: no sheet yet (' + why() + '), trying again');
+                if (n <= SETTINGS_TRIES) settingsRetry = setTimeout(() => openSettings(n), SETTINGS_RETRY_MS);
+                else log.warn('settings: no sheet after ' + SETTINGS_TRIES + ' tries (' + why() + '); not the HMI\'s screen over the player');
+                return;
+            }
+            log.info('settings: the HMI\'s screen (no renderer)');
             if (ui.open) Promise.resolve(ui.open('SETTINGS')).catch((e) => log.warn('settings: ' + e));
         }
         function openDiag() { longDone = true; diagOn = true; diagShownAt = 0; ringOn = false; log.info('diagnosis: open'); kick(); }
@@ -519,6 +554,8 @@ mgu.run({
                 slots.set(P0.idle, key + '|idle', got.idle);
                 slots.set(P0.fa, key + '|front', fa);
                 slots.set(P0.fi, key + '|front-idle', fi);
+                slots.set(P0.ca, key + '|core', fa && fa.core);
+                slots.set(P0.ci, key + '|core-idle', fi && fi.core);
                 prevHeld = shownKey && !sameCover ? true : prevHeld;
                 if (e && palId !== e.id) { if (!e.pal) e.pal = glow.palette(e.sharp); pal = e.pal; palId = e.id; }
                 if (!e) { pal = null; palId = null; }
@@ -551,7 +588,7 @@ mgu.run({
             playerScenes(m, LA, LI, now, glowOn);
             const st = player.step(now);
             const C = PAIRS[cur], V = PAIRS[1 - cur];
-            if (prevHeld && !st.xfade && !sceneBusy) { prevHeld = false; [V.awake, V.idle, V.fa, V.fi].forEach((id) => slots.drop(id)); }
+            if (prevHeld && !st.xfade && !sceneBusy) { prevHeld = false; [V.awake, V.idle, V.fa, V.fi, V.ca, V.ci].forEach((id) => slots.drop(id)); }
             const lit = !!(flash && now - flash.at < FLASH_MS);
             const hl = { focus: ringOn && grabbing ? BUTTONS[focusI] : null, pressed: lit ? flash.key : null, scrub: !!scrub };
             const ids = {
@@ -559,10 +596,11 @@ mgu.run({
                 prev: st.xfade ? { awake: slots.has(V.awake) ? V.awake : 0, idle: slots.has(V.idle) ? V.idle : 0 } : null,
             };
             if (glowOn && pal && shownKey && shownKey.slice(-5) === '|glow') {
-                const fr = (id) => { const f = slots.get(id); return f ? { id, x: f.x, y: f.y, w: f.w, h: f.h } : null; };
+                const at = (id) => { const f = slots.get(id); return f ? { id, x: f.x, y: f.y, w: f.w, h: f.h } : null; };
+                const fr = (id, coreId) => { const f = at(id); if (f) f.core = at(coreId); return f; };
                 ids.fronts = {
-                    cur: { awake: fr(C.fa), idle: fr(C.fi) },
-                    prev: st.xfade ? { awake: fr(V.fa), idle: fr(V.fi) } : null,
+                    cur: { awake: fr(C.fa, C.ca), idle: fr(C.fi, C.ci) },
+                    prev: st.xfade ? { awake: fr(V.fa, V.ca), idle: fr(V.fi, V.ci) } : null,
                 };
                 palShown = st.xfade && prevPal ? glow.mix(prevPal, pal, ease(st.xfade.t)) : pal;
                 ids.glow = { pal: palShown, t: glowTime(now),

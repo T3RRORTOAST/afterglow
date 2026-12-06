@@ -27,6 +27,9 @@ An iDrive 7 app (MGU, central display 1920×720) that shows the song that is pla
   cover is decoded and its pictures are built in slices of a few milliseconds, the page drawing on between them
   (0.6.1 in the car: the decode held the page 210–580 ms in one piece, then four ~250 ms pieces). One short pause
   is left: the garbage collection right before the fade (~50 ms in the car), which keeps the memory down.
+  In the fade the cover's shadow no longer doubles (0.6.3): each glow front is split into its opaque core (the
+  cover, the record) and its see-through rest (the shadow); the cores lie over each other as the scenes do, the rests
+  fade from the old to the new (0.6.2 laid both shadows over each other until the old cover went).
 - **No home-screen tile** (since 0.6.0): drawing it and handing it to the HMI as a PNG every second cost the page
   60–140 ms each time in the car, also while the full screen showed. The app is opened from the app menu.
 - **Controls in the full screen** (GPU renderer): tap ⏮ ⏯ ⏭, or turn the controller (a ring moves over the three
@@ -130,23 +133,29 @@ How it is drawn, so it stays cheap:
 
 There is no visible button for them on the page, so nothing gets in the way. There are two invisible areas:
 
-- **Tap the top-left corner** or **push the controller up**: settings. The list lies over the player; turn and press
-  the controller or tap; "Done" closes it.
+- **Tap the top-left corner** or **push the controller up**: settings. The list lies over the player in calm
+  colours, in four sections; turn and press the controller or tap. A value list goes back with "Back" (or the
+  controller pushed left), the settings back to the player with "Done" (or the controller pushed left).
 - **Tap the top-right corner** or **hold the controller pressed for 1 s**: diagnosis.
 
-| Setting | Values (default in bold) |
-|---|---|
-| Design | **Classic** / Stage / Cinema / Ring / Vinyl / Wave / Night (black) / Colour field with dock |
-| Glow (moving cover colours) | Off / **Calm** / Lively |
-| Glow frame rate | **60 fps (smooth)** / 30 fps (saves power) (only with the glow on) |
-| Glow in Night | **Faint halo round the cover** / Full glow / Off (only in Night, with the glow on) |
-| Idle mode (cover only when unused) | **on** / off: the controls always stay visible |
-| Idle mode after | 5 / **8** / 15 / 30 / 60 s (only with idle mode on) |
-| Controls (Classic) | **Right of the cover** / Left of the cover (the page mirrored) |
-| Language | **Automatic (as the car)** / Deutsch / English |
-| Demo data | **Auto** / Always / Never |
+| Section | Setting | Values (default in bold) |
+|---|---|---|
+| Display | Design | **Classic** / Stage / Cinema / Ring / Vinyl / Wave / Night (black) / Colour field with dock |
+| | Controls | **Right of the cover** / Left of the cover (the page mirrored; only in Classic) |
+| Glow | Moving cover colours | Off / **Calm** / Lively |
+| | Frame rate | **60 fps (smooth)** / 30 fps (saves power) (only with the glow on) |
+| | In the Night design | **Faint halo round the cover** / Full glow / Off (only in Night, with the glow on) |
+| Idle mode | Cover only when unused | **on** / off: the controls always stay visible |
+| | After | 5 / **8** / 15 / 30 / 60 s (only with idle mode on) |
+| General | Language | **Automatic (as the car)** / Deutsch / English |
+| | Demo data | **Auto** / Always / Never |
 
-Without the GPU renderer the app opens the HMI's settings list instead.
+The app version stands under the list. With the renderer the settings always open as this list over the player
+(0.6.3): 0.6.2 opened the HMI's own settings screen over it once, with the app name and that screen's title over each
+other and a back arrow to the app list. A press on the player shows it is in front, so an HMI report that says
+otherwise (covered by a popup, its settings screen shown) is set right; a renderer not ready yet is tried again for
+1.5 s; why the list could not open is logged (`settings: ...`). Only without the GPU renderer does the app open the
+HMI's settings list, without a title of its own (`"settingsTitle": ""`).
 
 ## Sources and control
 

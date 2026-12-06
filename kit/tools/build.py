@@ -163,7 +163,9 @@ def build_ui(spec, language='en'):
     screens = list(spec.get('screens', []))
     # a "menu" screen with "settings": true shows the settings itself: no separate settings screen
     if spec.get('settings') and not any(sc.get('settings') is True for sc in screens):
-        screens.append({'name': 'SETTINGS', 'kind': 'settings', 'title': 'Settings'})
+        # "settingsTitle" (now-playing patch): the screen's own title; "" leaves it empty (on the G23 the HMI drew the
+        # title over the app name in the header of this wide state)
+        screens.append({'name': 'SETTINGS', 'kind': 'settings', 'title': spec.get('settingsTitle', 'Settings')})
     state_ids = {}
     for scr in screens:
         state_ids[scr['name']] = None

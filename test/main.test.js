@@ -596,6 +596,43 @@ test('main: Einstellung Bedienelemente links spiegelt die Seite; ohne Renderer-B
     assert.deepStrictEqual(st.opened, ['SETTINGS']);
 }));
 
+test('main: Einstellungen immer im Blatt über dem Player (veraltete HMI-Meldung, Renderer noch nicht bereit), nie im HMI-Bildschirm', () => withTimers(async () => {
+    // 0.6.2 in the car: the HMI's own settings screen over the player (two titles over each other, its back arrow
+    // to the app list) when the kit refused the sheet
+    const st = fakeCtx({ full: true, gpu: { ready: true } });
+    let hmiSettings = true;                               // an out-of-date report: the HMI's settings screen shown
+    const sheets = [];
+    st.ctx.ui.isVisible = (n) => n === 'PLAYER' || (n === 'SETTINGS' && hmiSettings);
+    st.ctx.ui._setVisible = (n, on) => { if (n === 'SETTINGS') hmiSettings = on; };
+    st.ctx.sheet = (sh) => { if (hmiSettings) return false; sheets.push(sh); return true; };
+    await impl.start(st.ctx);
+    await wait(250);
+    target(await frame(st), 'settings').run();
+    assert.strictEqual(sheets.length, 1, 'the sheet: ' + st.logs.filter((l) => /settings/.test(l)).join(' / '));
+    assert.deepStrictEqual(st.opened, [], 'not the HMI screen');
+    assert.ok(st.logs.some((l) => /set right/.test(l)));
+    // its own title, the version under the list
+    const R = new Recorder(1600, 520); R.said = []; const t0 = R.text.bind(R);
+    R.text = function (x) { R.said.push(String(x)); return t0.apply(null, arguments); };
+    sheets[0].draw(R, { bg: '#000000', text: '#ffffff', dim: '#888888', accent: '#e1001a', sel: '#e1001a' });
+    assert.ok(R.said.indexOf('Settings') >= 0, R.said.join('|'));
+    sheets[0].onClose();
+    // the renderer not ready yet: tried again, the sheet once it is
+    let ready = false;
+    st.ctx.sheet = (sh) => { if (!ready) return false; sheets.push(sh); return true; };
+    target(await frame(st), 'settings').run();
+    assert.strictEqual(sheets.length, 1);
+    await wait(200); ready = true; await wait(200);
+    assert.strictEqual(sheets.length, 2, 'opened on a later try');
+    sheets[1].onClose();
+    // never ready: still not the HMI's screen
+    ready = false;
+    target(await frame(st), 'settings').run();
+    await wait(1800);
+    assert.deepStrictEqual(st.opened, []);
+    assert.ok(st.logs.some((l) => /no sheet after/.test(l)));
+}));
+
 test('main: Einstellung Design wählt das Layout; im Ring spult der Finger über den Winkel', () => withTimers(async () => {
     const st = fakeCtx({ full: true, design: 'ring' });
     await impl.start(st.ctx);

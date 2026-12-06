@@ -21,6 +21,7 @@ const { t: translate } = require('./i18n');
 
 const W = 1600, TOP = 46, BOTTOM = 512;
 const ROW_H = 66, GAP = 8;
+const HEAD_H = 50, FOOT_H = 56;     // a section's caption above its first row; the foot line under the last (now-playing patch)
 
 /* ---------------- drawing helpers ---------------- */
 function pill(r, t, x, y, w, h, label, on, opts) {
@@ -70,18 +71,24 @@ function withFonts(r, fonts) {
  * A scrolling list of rows: rows = [{ label, value, kind: 'toggle'|'more'|'radio', on }].
  * Draws them from y0, keeps row `focus` in view (smooth), returns the rows' rects.
  */
-function list(r, t, key, rows, focus, y0, controller) {
+function list(r, t, key, rows, focus, y0, controller, foot) {
     // (r.extra: the page reaches lower on screen, display.js)
     const S = t.sel || t.accent, bottom = BOTTOM + (r.extra || 0), H = bottom - y0;
-    const total = rows.length * (ROW_H + GAP) - GAP;
-    const fy = focus * (ROW_H + GAP);
+    // a row with "section" has its caption above it (now-playing patch); foot: a dim line under the last row
+    const at = [];
+    let yy = 0;
+    rows.forEach((row, i) => { if (row.section) yy += (i ? 14 : 0) + HEAD_H; at.push(yy); yy += ROW_H + GAP; });
+    const total = yy - GAP + (foot ? FOOT_H : 0);
+    const fy = focus >= 0 && focus < rows.length ? at[focus] : 0;
+    const fh = focus >= 0 && rows[focus] && rows[focus].section ? HEAD_H : 0;    // (its caption comes into view with it)
     // st.y: where the list should be; st.show: where it is drawn (glides there, follows a finger at once).
     // The focused row is brought into view when the focus moves, so a finger can scroll it away.
     const st = list.scroll[key] || (list.scroll[key] = { y: 0, show: 0, focus: -1, drag: false });
     if (st.focus !== focus) {
         st.focus = focus;
-        if (fy < st.y) st.y = fy;
-        if (fy + ROW_H > st.y + H) st.y = fy + ROW_H - H;
+        if (fy - fh < st.y) st.y = fy - fh;
+        if (focus === rows.length - 1 && foot) { if (fy + ROW_H + FOOT_H > st.y + H) st.y = fy + ROW_H + FOOT_H - H; }
+        else if (fy + ROW_H > st.y + H) st.y = fy + ROW_H - H;
     }
     st.y = Math.max(0, Math.min(st.y, Math.max(0, total - H)));
     st.show = st.drag || Math.abs(st.y - st.show) < 0.5 ? st.y : st.show + (st.y - st.show) * 0.35;
@@ -89,7 +96,8 @@ function list(r, t, key, rows, focus, y0, controller) {
     const rects = [];
     r.clip(0, y0, W, H);
     rows.forEach((row, i) => {
-        const y = y0 + i * (ROW_H + GAP) - sy;
+        const y = y0 + at[i] - sy;
+        if (row.section && y - HEAD_H < bottom && y > y0) r.text(fit(r, row.section, 22, W - 160, 'bold'), 40 + 28, y - 16, 22, t.dim, { font: 'bold', spacing: 1.5 });
         if (y + ROW_H < y0 || y > bottom) return;
         const x = 40, w = W - 80, on = i === focus && controller;
         r.roundRect(x, y, w, ROW_H, 14, on ? withAlpha(S, 0.22) : withAlpha('#ffffff', 0.05));
@@ -106,6 +114,7 @@ function list(r, t, key, rows, focus, y0, controller) {
         r.text(fit(r, row.label, 28, right - vw - 40 - (x + 28)), x + 28, cy + 10, 28, t.text);
         rects.push({ i, x, y: Math.max(y, y0), w, h: Math.min(y + ROW_H, bottom) - Math.max(y, y0) });
     });
+    if (foot) r.text(foot, W / 2, y0 + total - sy - 14, 20, t.dim, { align: 'center' });
     r.noclip();
     if (total > H) {
         // scroll position
@@ -155,18 +164,31 @@ function listSheet(settings, title, opts) {
                 const cur = settings.get(this.open.key);
                 return values(this.open).map((v) => ({ label: v[1], kind: 'radio', on: v[0] === cur }));
             }
-            return entries(this.group).map((s) => (s.group && !s.key ? { label: s.group, kind: 'more' }
-                : s.type === 'bool' ? { label: s.label, kind: 'toggle', on: !!settings.get(s.key) }
-                    : { label: s.label, value: settings.display(s.key), kind: values(s) ? 'more' : null }));
+            // "section" (app.json, now-playing patch): a caption over the first row offered of each section
+            let sec = null;
+            return entries(this.group).map((s) => {
+                const row = s.group && !s.key ? { label: s.group, kind: 'more' }
+                    : s.type === 'bool' ? { label: s.label, kind: 'toggle', on: !!settings.get(s.key) }
+                        : { label: s.label, value: settings.display(s.key), kind: values(s) ? 'more' : null };
+                const name = s.section || (s.items && s.items[0] && s.items[0].section) || null;
+                if (name && name !== sec && !this.group) row.section = name;
+                sec = name;
+                return row;
+            });
         },
         draw(r, t) {
             if (this.fonts) r = withFonts(r, this.fonts);
+            // opts.theme: the app's own colours over the kit's theme (now-playing patch)
+            if (opts && opts.theme) t = Object.assign({}, t, opts.theme);
             r.clear(t.bg);
             const rows = this.rows();
             // a switch that hid settings below the focus ("when"): the focus stays on the list
             if (!this.open) this.focus = Math.min(this.focus, rows.length - 1);
             // the header's tab names the sheet; a value list names its setting here
+            // (opts.heading, now-playing patch: the sheet's own title here too, the version then under the list)
+            const heading = opts && opts.heading;
             if (this.open || this.group) r.text(this.open ? this.open.label : this.group, 44, TOP + 40, 32, t.text, { font: 'bold' });
+            else if (heading) r.text(this.title, 44, TOP + 40, 32, t.text, { font: 'bold' });
             else if (version) r.text('Version ' + version, 44, TOP + 38, 24, t.dim);
             const targets = [];
             // Back (a value list) / Done (the settings): top right
@@ -174,7 +196,8 @@ function listSheet(settings, title, opts) {
             // (the controller reaches it turning up from the first row: place -1)
             pill(r, t, bx, by, bw, 46, word(this.open || this.group ? 'Back' : 'Done'), this.controller && (this.open ? this.sub : this.focus) === -1);
             targets.push({ x: bx - 10, y: by - 6, w: bw + 20, h: 58, act: () => this.back() });
-            const rects = list(r, t, this.key(), rows, this.open ? this.sub : this.focus, TOP + 74, this.controller);
+            const foot = heading && version && !this.open && !this.group ? word('Version') + ' ' + version : null;
+            const rects = list(r, t, this.key(), rows, this.open ? this.sub : this.focus, TOP + 74, this.controller, foot);
             rects.forEach((q) => targets.push(Object.assign(q, { act: () => { if (this.open) this.sub = q.i; else this.focus = q.i; return this.choose(); } })));
             return targets;
         },

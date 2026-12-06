@@ -103,13 +103,33 @@ test('glow: draw - ein TRIS mit Farbe je Ecke, aussen durchsichtig; mix für die
     assert.strictEqual(rr.words().length, 0);
 });
 
+/** the front as one picture again: its see-through rest with the opaque core laid in */
+function merged(fr) {
+    const d = new Uint8Array(fr.data), c = fr.core;
+    if (c) {
+        for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) {
+            const i = (y * c.w + x) * 4;
+            if (c.data[i + 3] === 0) continue;
+            const o = ((c.y - fr.y + y) * fr.w + (c.x - fr.x + x)) * 4;
+            assert.strictEqual(d[o + 3], 0, 'core and rest do not overlap');
+            d[o] = c.data[i]; d[o + 1] = c.data[i + 1]; d[o + 2] = c.data[i + 2]; d[o + 3] = c.data[i + 3];
+        }
+    }
+    return d;
+}
+
 test('cover.front: Cover deckend, Rand durchsichtig, Schatten halb; Kino läuft aus; ohne Cover nichts', () => {
     const cs = new Covers({ maxScenes: 20 });
     const e = entry('f');
     const L = P.layout(960, 360, false, { design: 'klassik' });
     const fr = cs.front(e, L);
     assert.ok(fr && fr.w > L.cover.size && fr.h > L.cover.size, 'the cover and its shadow');
-    const at = (x, y) => { const o = ((y - fr.y) * fr.w + (x - fr.x)) * 4; return Array.from(fr.data.slice(o, o + 4)); };
+    const md = merged(fr);
+    const at = (x, y) => { const o = ((y - fr.y) * fr.w + (x - fr.x)) * 4; return Array.from(md.slice(o, o + 4)); };
+    // the core: only opaque pixels, the rest: none
+    assert.ok(fr.core && fr.core.w <= L.cover.size + 2, 'a core the size of the cover');
+    for (let i = 3; i < fr.core.data.length; i += 4) assert.ok(fr.core.data[i] === 0 || fr.core.data[i] === 255);
+    for (let i = 3; i < fr.data.length; i += 4) assert.ok(fr.data[i] !== 255, 'the rest is see-through');
     const c = L.cover, full = cs.scene(e, L).data;
     const mid = at(Math.round(c.x + c.size / 2), Math.round(c.y + c.size / 4));
     assert.strictEqual(mid[3], 255, 'cover opaque');
@@ -123,12 +143,41 @@ test('cover.front: Cover deckend, Rand durchsichtig, Schatten halb; Kino läuft 
     assert.strictEqual(cs.front(null, L), null);
     const K = P.layout(960, 360, false, { design: 'kino' });
     const fk = cs.front(e, K);
-    const ak = (x, y) => fk.data[((y - fk.y) * fk.w + (x - fk.x)) * 4 + 3];
+    const mk = merged(fk);
+    const ak = (x, y) => mk[((y - fk.y) * fk.w + (x - fk.x)) * 4 + 3];
     const y = Math.round(K.cover.y + K.cover.size / 2);
     assert.ok(ak(fk.x + 1, y) < 20 && ak(fk.x + fk.w - 2, y) === 255, 'Kino: clear at the left of the fade, opaque at the right');
     const V = P.layout(960, 360, false, { design: 'vinyl' });
     const fv = cs.front(e, V);
     assert.ok(fv.x + fv.w >= V.disc.cx + V.disc.r - 2, 'Vinyl: the record is in the front');
+});
+
+test('Überblendung: Kerne übereinander, Schatten von alt nach neu - nicht doppelt so dunkel', () => {
+    const L = P.layout(1920, 720, false, {}), LI = P.layout(1920, 720, true, {});
+    const f = (id, core) => ({ id, x: 100, y: 50, w: 600, h: 620, core: { id: core, x: 120, y: 70, w: 500, h: 500 } });
+    [8811, 8812, 8813, 8814, 8815, 8816].forEach((id) => setImage(id, 4, 4, new Uint8Array(64), id < 8813 ? undefined : { premul: true }));
+    const ids = { cur: { awake: 8811, idle: 0 }, prev: { awake: 8812, idle: 0 },
+        fronts: { cur: { awake: f(8813, 8814), idle: null }, prev: { awake: f(8815, 8816), idle: null } }, glow: { pal: PAL, t: 4, mode: 'calm', LI } };
+    const r = new Recorder(1920, 720);
+    const k = 0.7;
+    P.draw(r, L, { hasTrack: true }, { idle: 0, xfade: { prev: 'x', t: k } }, ids, null, null);
+    // the alpha in force for each front picture, in drawing order
+    const w = Array.from(r.words()), f32 = new Float32Array(new Uint32Array(w).buffer), seen = [];
+    let a = 1;
+    for (let i = 0; i < w.length; i++) {
+        if (w[i] === OP.ALPHA) a = f32[i + 1];
+        if (w[i] === OP.IMAGE && w[i + 1] >= 8813) seen.push([w[i + 1], Math.round(a * 1000) / 1000]);
+    }
+    const e = Math.round(P.ease ? P.ease(k) * 1000 : require('../apps/gs_nowplaying/fmt').ease(k) * 1000) / 1000;
+    assert.deepStrictEqual(seen, [[8815, Math.round((1 - e) * 1000) / 1000], [8816, 1], [8813, e], [8814, e]], JSON.stringify(seen));
+    // what that gives in a shadow pixel (see-through a, premultiplied p / c over the glow g), against one shadow
+    const sh = 0.5, p = 0.05, c = 0.1, g = 0.8;
+    const over = (dst, col, al) => col * 1 + dst * (1 - al);
+    const two = over(over(g, p * (1 - e), sh * (1 - e)), c * e, sh * e);
+    const doubled = over(over(g, p, sh), c * e, sh * e);
+    const want = (1 - e) * (p + g * (1 - sh)) + e * (c + g * (1 - sh));
+    assert.ok(Math.abs(two - want) / want < 0.15, 'close to one shadow: ' + two + ' / ' + want);
+    assert.ok(doubled < want * 0.8, 'the old way was much darker: ' + doubled);
 });
 
 test('player.draw: Szene, dann Glow, dann Cover-Fronten, dann Text; ohne Fronten kein Glow', () => {
@@ -204,18 +253,19 @@ test('lang: Englisch als Standard, Deutsch für DEUTSCH, Einstellungen übersetz
     assert.ok(!lang.set('de'));
     lang.localize(schema);
     const g = schema.find((s) => s.key === 'glow');
-    assert.strictEqual(g.label, 'Glow (bewegte Cover-Farben)');
+    assert.strictEqual(g.label, 'Bewegte Cover-Farben');
+    assert.strictEqual(g.section, 'Glow');
     assert.deepStrictEqual(g.options.map((o) => o[1]), ['Aus', 'Ruhig', 'Lebendig']);
     assert.strictEqual(lang.t('{t} left', { t: '2:36' }), 'noch 2:36');
     assert.strictEqual(lang.t('NOW PLAYING'), 'LÄUFT GERADE');
     // every setting text (app.json, English) has its German word; the language names stay as they are
     const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'gs_nowplaying', 'app.json'), 'utf8')).settings;
-    en.filter((s) => !s.hidden).forEach((s) => [s.label].concat((s.options || []).map((o) => o[1])).forEach((txt) => {
+    en.filter((s) => !s.hidden).forEach((s) => [s.label, s.section].filter(Boolean).concat((s.options || []).map((o) => o[1])).forEach((txt) => {
         if (txt === 'Deutsch' || txt === 'English') return;
         assert.ok(Object.prototype.hasOwnProperty.call(lang.DE, txt), 'German for: ' + txt);
     }));
     lang.set('en'); lang.localize(schema);
-    assert.strictEqual(g.label, 'Glow (moving cover colours)');
+    assert.strictEqual(g.label, 'Moving cover colours');
     assert.strictEqual(g.options[1][1], 'Calm');
 });
 
@@ -236,4 +286,34 @@ test('app.json: Glow-Einstellungen, Sprache, deutsche HMI-Texte für de_DE', () 
         });
     });
     assert.strictEqual(de.Diagnosis, 'Diagnose');
+});
+
+test('Einstellungsblatt: Abschnitte über der ersten angebotenen Zeile, Version unter der Liste, eigene Farben', () => {
+    const { listSheet } = require(path.join(__dirname, '..', 'kit', 'runtime', 'sheet.js'));
+    const { Recorder } = require(path.join(__dirname, '..', 'kit', 'runtime', 'record.js'));
+    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'gs_nowplaying', 'app.json'), 'utf8'));
+    const schema = spec.settings, values = {};
+    schema.forEach((s) => { values[s.key] = s.default; });
+    const settings = {
+        schema, get: (k) => values[k], set: (k, v) => { values[k] = v; },
+        shown: (s) => !s.hidden && (!s.when || Object.keys(s.when).every((k) => [].concat(s.when[k]).indexOf(values[k]) >= 0)),
+        display: (k) => String(values[k]), cycle: () => {},
+    };
+    const sh = listSheet(settings, 'Settings', { version: '9.9.9', heading: true, theme: { sel: '#4c7fd6' }, words: { Version: 'Version' } });
+    let rows = sh.rows();
+    assert.deepStrictEqual(rows.filter((r) => r.section).map((r) => r.section), ['Display', 'Glow', 'Idle mode', 'General']);
+    assert.strictEqual(rows[0].label, 'Design');
+    assert.strictEqual(rows[1].label, 'Controls', 'the controls under the design (Classic)');
+    values.design = 'ring';                               // Controls not offered: Display still on Design
+    rows = sh.rows();
+    assert.strictEqual(rows[0].section, 'Display');
+    assert.strictEqual(rows[1].label, 'Moving cover colours'); assert.strictEqual(rows[1].section, 'Glow');
+    assert.ok(rows.every((r) => r.label.indexOf("(") < 0), 'short labels, no brackets');
+    const R = new Recorder(1600, 520); const said = []; const t0 = R.text.bind(R);
+    R.text = function (x) { said.push(String(x)); return t0.apply(null, arguments); };
+    for (let i = 0; i < 40; i++) { R.reset(); said.length = 0; sh.scroll(400); sh.draw(R, { bg: '#000', text: '#fff', dim: '#888', accent: '#e1001a', sel: '#e1001a' }); }
+    assert.ok(said.indexOf('Settings') >= 0 && said.indexOf('Version 9.9.9') >= 0, said.join('|'));
+    // a value list: no sections, its setting's name as the title
+    sh.focus = 0; sh.choose();
+    assert.ok(sh.rows().every((r) => !r.section));
 });

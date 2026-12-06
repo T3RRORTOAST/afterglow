@@ -2,7 +2,7 @@
   "id": "gs_nowplaying",
   "title": "Now Playing",
   "description": "Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -85,6 +85,7 @@
     {
       "key": "design",
       "label": "Design",
+      "section": "Display",
       "type": "choice",
       "default": "klassik",
       "options": [
@@ -123,8 +124,29 @@
       ]
     },
     {
+      "key": "side",
+      "label": "Controls",
+      "section": "Display",
+      "type": "choice",
+      "default": "right",
+      "options": [
+        [
+          "right",
+          "Right of the cover"
+        ],
+        [
+          "left",
+          "Left of the cover"
+        ]
+      ],
+      "when": {
+        "design": "klassik"
+      }
+    },
+    {
       "key": "glow",
-      "label": "Glow (moving cover colours)",
+      "label": "Moving cover colours",
+      "section": "Glow",
       "type": "choice",
       "default": "calm",
       "options": [
@@ -144,7 +166,8 @@
     },
     {
       "key": "glowFps",
-      "label": "Glow frame rate",
+      "label": "Frame rate",
+      "section": "Glow",
       "type": "choice",
       "default": "60",
       "options": [
@@ -166,7 +189,8 @@
     },
     {
       "key": "glowNight",
-      "label": "Glow in Night",
+      "label": "In the Night design",
+      "section": "Glow",
       "type": "choice",
       "default": "halo",
       "options": [
@@ -193,13 +217,15 @@
     },
     {
       "key": "idle",
-      "label": "Idle mode (cover only when unused)",
+      "label": "Cover only when unused",
+      "section": "Idle mode",
       "type": "bool",
       "default": true
     },
     {
       "key": "idleAfter",
-      "label": "Idle mode after",
+      "label": "After",
+      "section": "Idle mode",
       "type": "number",
       "steps": [
         5,
@@ -215,27 +241,9 @@
       }
     },
     {
-      "key": "side",
-      "label": "Controls (Classic)",
-      "type": "choice",
-      "default": "right",
-      "options": [
-        [
-          "right",
-          "Right of the cover"
-        ],
-        [
-          "left",
-          "Left of the cover"
-        ]
-      ],
-      "when": {
-        "design": "klassik"
-      }
-    },
-    {
       "key": "language",
       "label": "Language",
+      "section": "General",
       "type": "choice",
       "default": "auto",
       "options": [
@@ -256,6 +264,7 @@
     {
       "key": "demo",
       "label": "Demo data",
+      "section": "General",
       "type": "choice",
       "default": "auto",
       "options": [
@@ -295,6 +304,7 @@
       ]
     }
   ],
+  "settingsTitle": "",
   "hmiTexts": {
     "comment": "Texts the HMI itself shows (its settings screen without the renderer, the bar button): English in every language table, German in de_DE (kit/tools/build.py). The drawn page follows the HMI language at runtime (lang.js).",
     "de_DE": {
@@ -306,26 +316,26 @@
       "Wave": "Welle",
       "Night (black)": "Nacht (schwarz)",
       "Colour field with dock": "Farbfläche mit Dock",
-      "Glow (moving cover colours)": "Glow (bewegte Cover-Farben)",
       "Off": "Aus",
       "Calm": "Ruhig",
       "Lively": "Lebendig",
-      "Glow frame rate": "Glow-Bildrate",
       "60 fps (smooth)": "60 fps (flüssig)",
       "30 fps (saves power)": "30 fps (sparsam)",
-      "Glow in Night": "Glow bei Nacht",
       "Faint halo round the cover": "Leichter Schein ums Cover",
       "Full glow": "Voller Glow",
-      "Idle mode (cover only when unused)": "Ruhemodus (nur Cover, wenn unbenutzt)",
-      "Idle mode after": "Ruhemodus nach",
-      "Controls (Classic)": "Bedienelemente (Klassik)",
       "Right of the cover": "Rechts vom Cover",
       "Left of the cover": "Links vom Cover",
       "Language": "Sprache",
       "Automatic (as the car)": "Automatisch (wie das Auto)",
       "Demo data": "Demo-Daten",
       "Always": "Immer",
-      "Never": "Nie"
+      "Never": "Nie",
+      "Moving cover colours": "Bewegte Cover-Farben",
+      "Frame rate": "Glow-Bildrate",
+      "In the Night design": "Glow im Design Nacht",
+      "Cover only when unused": "Ruhemodus (nur Cover, wenn unbenutzt)",
+      "After": "Ruhemodus nach",
+      "Controls": "Bedienelemente (Klassik)"
     }
   }
 }

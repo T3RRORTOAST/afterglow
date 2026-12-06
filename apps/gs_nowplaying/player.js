@@ -149,17 +149,26 @@ function hairline(rec, L, model) {
 /**
  * The moving glow (glow.js) between the scenes and their fronts (cover.js front: the cover, the record and the
  * shadow again, see-through where the glow may show). g = { pal, t, mode, night, LI }; fronts = { cur, prev }
- * each { awake, idle } of { id, x, y, w, h } (null: not there). Without the current fronts nothing is drawn (the
- * glow would lie over the cover).
+ * each { awake, idle } of { id, x, y, w, h, core } (null: not there); core { id, x, y, w, h } is the front's opaque
+ * part (the cover, the record), the picture id itself the see-through rest. Without the current fronts nothing is
+ * drawn (the glow would lie over the cover).
+ * In a cross-fade the cores lie over each other (the old one whole, the new one fading in: as the scenes), while
+ * the see-through rests fade from one to the other (old 1 - t, new t): laid over each other they doubled the
+ * shadow until the old cover went. A front without a core is drawn whole, as a core.
  */
 function glowLayer(rec, L, g, fronts, idle, xf) {
     const cur = fronts && fronts.cur;
     if (!g || !cur || (idle < 1 && !cur.awake) || (idle > 0 && !cur.idle)) return false;
     if (idle < 1) { rec.alpha(1 - idle); glow.draw(rec, L, g.pal, g.t, g.mode, g.night); }
     if (idle > 0 && g.LI) { rec.alpha(idle); glow.draw(rec, g.LI, g.pal, g.t, g.mode, g.night); }
-    const fr = (f, a) => { if (f && a > 0) { rec.alpha(a); rec.image(f.id, f.x, f.y, f.w, f.h); } };
-    const both = (set, a) => { if (!set) return; fr(set.awake, a * (1 - idle)); fr(set.idle, a * idle); };
-    if (xf && fronts.prev) { both(fronts.prev, 1); both(cur, ease(xf.t)); } else both(cur, 1);
+    const img = (f, a) => { if (f && a > 0) { rec.alpha(a); rec.image(f.id, f.x, f.y, f.w, f.h); } };
+    const fr = (f, rest, core) => { if (!f) return; if (f.core) { img(f, rest); img(f.core, core); } else img(f, core); };
+    const both = (set, rest, core) => {
+        if (!set) return;
+        fr(set.awake, rest * (1 - idle), core * (1 - idle));
+        fr(set.idle, rest * idle, core * idle);
+    };
+    if (xf && fronts.prev) { const k = ease(xf.t); both(fronts.prev, 1 - k, 1); both(cur, k, k); } else both(cur, 1, 1);
     return true;
 }
 

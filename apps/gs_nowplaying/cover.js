@@ -185,7 +185,8 @@ class Covers {
     /**
      * The scene's front for the moving glow (glow.js): what must stay on top of it - the cover, the record, the
      * cover running out (fade), with the shadow round them as a see-through darkening - as premultiplied RGBA
-     * { x, y, w, h, data } over the part of the page they take (null: nothing, e.g. no cover). Drawn over the
+     * { x, y, w, h, data, core } over the part of the page they take (null: nothing, e.g. no cover); its opaque
+     * pixels are in core { x, y, w, h, data } (premultiplied too), data keeps the see-through rest. Drawn over the
      * scene and the glow, the page looks as the scene where the front is opaque, and the glow shows where it is
      * clear (less in the shadow). Cached as the scenes are (key + '|front').
      */
@@ -216,7 +217,21 @@ class Covers {
             frontRows(R, ya, Math.min(y1, ya + BAND));
             yield;
         }
-        const fr = { x: x0, y: y0, w: fw, h: fh, data: out };
+        const fr = { x: x0, y: y0, w: fw, h: fh, data: out, core: null };
+        // the opaque core (the cover, the record) apart from the see-through rest (shadow, run-out): in a cross-fade
+        // the cores lie over each other (the new one fading in over the old), the rest fades from one to the other -
+        // laid over each other, the two shadows made the shadow twice as dark until the old cover went (0.6.2 in the car)
+        let cx0 = c.x, cy0 = c.y, cx1 = c.x + c.size, cy1 = c.y + c.size;
+        if (dk) { cx0 = Math.min(cx0, dk.cx - dk.r - 1); cy0 = Math.min(cy0, dk.cy - dk.r - 1); cx1 = Math.max(cx1, dk.cx + dk.r + 1); cy1 = Math.max(cy1, dk.cy + dk.r + 1); }
+        cx0 = Math.max(x0, Math.floor(cx0)); cy0 = Math.max(y0, Math.floor(cy0)); cx1 = Math.min(x1, Math.ceil(cx1)); cy1 = Math.min(y1, Math.ceil(cy1));
+        if (cx1 > cx0 && cy1 > cy0) {
+            const core = { x: cx0, y: cy0, w: cx1 - cx0, h: cy1 - cy0, data: new Uint8Array((cx1 - cx0) * (cy1 - cy0) * 4) };
+            for (let ya = cy0; ya < cy1; ya += BAND) {
+                splitCore(fr, core, ya, Math.min(cy1, ya + BAND));
+                yield;
+            }
+            fr.core = core;
+        }
         this.scenes.set(key, fr);
         while (this.scenes.size > this.maxScenes) this.scenes.delete(this.scenes.keys().next().value);
         return fr;
@@ -254,6 +269,19 @@ function* scaled(src, n) {
         yield;
     }
     return out;
+}
+
+/** rows [ya, yb) (page rows) of the front fr: its opaque pixels move into core (fr keeps the see-through rest) */
+function splitCore(fr, core, ya, yb) {
+    const fd = fr.data, cd = core.data, fw = fr.w, cw = core.w, dx = core.x - fr.x;
+    for (let y = ya; y < yb; y++) {
+        let i = ((y - fr.y) * fw + dx) * 4, o = (y - core.y) * cw * 4;
+        for (let x = 0; x < cw; x++, i += 4, o += 4) {
+            if (fd[i + 3] !== 255) continue;
+            cd[o] = fd[i]; cd[o + 1] = fd[i + 1]; cd[o + 2] = fd[i + 2]; cd[o + 3] = 255;
+            fd[i] = 0; fd[i + 1] = 0; fd[i + 2] = 0; fd[i + 3] = 0;
+        }
+    }
 }
 
 /** rows [ya, yb) of a front (cover.js front: the loop is here, in a plain function, which Node 8 optimises) */

@@ -24,6 +24,12 @@ const DE = {
     'Settings': 'Einstellungen',
     'Done': 'Fertig',
     'Back': 'Zurück',
+    'Version': 'Version',
+    // its sections
+    'Display': 'Darstellung',
+    'Glow': 'Glow',
+    'Idle mode': 'Ruhemodus',
+    'General': 'Allgemein',
     // the settings (app.json)
     'Design': 'Design',
     'Classic': 'Klassik',
@@ -34,19 +40,19 @@ const DE = {
     'Wave': 'Welle',
     'Night (black)': 'Nacht (schwarz)',
     'Colour field with dock': 'Farbfläche mit Dock',
-    'Glow (moving cover colours)': 'Glow (bewegte Cover-Farben)',
+    'Moving cover colours': 'Bewegte Cover-Farben',
     'Off': 'Aus',
     'Calm': 'Ruhig',
     'Lively': 'Lebendig',
-    'Glow frame rate': 'Glow-Bildrate',
+    'Frame rate': 'Bildrate',
     '60 fps (smooth)': '60 fps (flüssig)',
     '30 fps (saves power)': '30 fps (sparsam)',
-    'Glow in Night': 'Glow bei Nacht',
+    'In the Night design': 'Im Design Nacht',
     'Faint halo round the cover': 'Leichter Schein ums Cover',
     'Full glow': 'Voller Glow',
-    'Idle mode (cover only when unused)': 'Ruhemodus (nur Cover, wenn unbenutzt)',
-    'Idle mode after': 'Ruhemodus nach',
-    'Controls (Classic)': 'Bedienelemente (Klassik)',
+    'Cover only when unused': 'Nur Cover, wenn unbenutzt',
+    'After': 'Nach',
+    'Controls': 'Bedienelemente',
     'Right of the cover': 'Rechts vom Cover',
     'Left of the cover': 'Links vom Cover',
     'Language': 'Sprache',
@@ -82,9 +88,10 @@ function fromHmi(v) {
 const orig = new Map();
 function localize(schema) {
     (schema || []).forEach((s) => {
-        if (!orig.has(s)) orig.set(s, { label: s.label, options: (s.options || []).map((o) => o[1]) });
+        if (!orig.has(s)) orig.set(s, { label: s.label, section: s.section, options: (s.options || []).map((o) => o[1]) });
         const o = orig.get(s);
         if (o.label !== undefined) s.label = t(o.label);
+        if (o.section !== undefined) s.section = t(o.section);
         (s.options || []).forEach((opt, i) => { if (o.options[i] !== undefined) opt[1] = t(o.options[i]); });
     });
 }
