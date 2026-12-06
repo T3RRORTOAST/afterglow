@@ -132,13 +132,21 @@ const WORD = { app: 'the app', gc: 'the app: garbage collection', renderer: 'ren
 const WORD_DE = { app: 'App', gc: 'App, GC', renderer: 'Renderer' };
 function mins(ms) { const m = ms / 60000; return m < 1 ? Math.max(1, Math.round(ms / 1000)) + ' s' : (m < 10 ? m.toFixed(1) : Math.round(m)) + ' min'; }
 
-/** Watch the Node's garbage collections (perf_hooks, Node >= 8.5) into the meter; false where there is none. */
-function watchGc(m) {
-    let ph = null;
-    try { ph = require('perf_hooks'); } catch (e) { return false; }
+/**
+ * Watch the Node's garbage collections (perf_hooks, Node >= 8.5) into the meter; false where there is none.
+ * Node 8 also keeps every gc entry in its global performance timeline, for good: an observer alone made the list
+ * grow by one per collection (thousands an hour) and, past 150, print a warning with a stack at each one. The
+ * entries are cleared once read (performance.clearGC, Node 8; later Nodes keep none). ph: perf_hooks (tests).
+ */
+function watchGc(m, ph) {
+    if (!ph) { try { ph = require('perf_hooks'); } catch (e) { return false; } }
     if (!ph || !ph.PerformanceObserver) return false;
+    const perf = ph.performance, clear = perf && typeof perf.clearGC === 'function' ? () => perf.clearGC() : null;
     try {
-        const obs = new ph.PerformanceObserver((list) => list.getEntries().forEach((e) => m.gc(e.kind, e.startTime, e.duration)));
+        const obs = new ph.PerformanceObserver((list) => {
+            list.getEntries().forEach((e) => m.gc(e.kind, e.startTime, e.duration));
+            if (clear) try { clear(); } catch (e) { /* (nothing to clear) */ }
+        });
         obs.observe({ entryTypes: ['gc'], buffered: true });
         return obs;
     } catch (e) { return false; }

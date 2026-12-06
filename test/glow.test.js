@@ -87,7 +87,16 @@ test('glow: draw - ein TRIS mit Farbe je Ecke, aussen durchsichtig; mix für die
     assert.ok(mid[0] + mid[1] + mid[2] > half[0] + half[1] + half[2], 'brighter in the middle');
     assert.deepStrictEqual(G.mix(PAL, [[0, 0, 0]], 0), PAL);
     assert.deepStrictEqual(G.mix(PAL, [[0, 0, 0]], 1), [[0, 0, 0]]);
-    assert.deepStrictEqual(G.mix([[100, 100, 100]], [[200, 0, 50]], 0.5), [[150, 50, 75]]);
+    assert.deepStrictEqual(G.mix([[100, 100, 100]], [[200, 0, 50]], 0.5), [[150, 50, 75], [150, 50, 75], [150, 50, 75], [150, 50, 75]]);
+    // palettes of 3 and 2 colours: each cloud goes from its old colour to its new one, no jump when the fade ends
+    const A3 = [[200, 40, 40], [40, 200, 40], [40, 40, 200]], B2 = [[250, 250, 0], [0, 250, 250]];
+    const near = G.clouds(L, G.mix(A3, B2, 0.999), 5, 'calm', 'full'), end = G.clouds(L, G.mix(A3, B2, 1), 5, 'calm', 'full');
+    const start = G.clouds(L, G.mix(A3, B2, 0), 5, 'calm', 'full'), before = G.clouds(L, A3, 5, 'calm', 'full');
+    near.forEach((c, i) => {
+        assert.ok(c.c.every((v, k) => Math.abs(v - end[i].c[k]) <= 2), 'cloud ' + i + ' at the end: ' + c.c + ' / ' + end[i].c);
+        assert.deepStrictEqual(start[i].c, before[i].c, 'cloud ' + i + ' at the start');
+        assert.deepStrictEqual([c.x, c.y, c.r], [end[i].x, end[i].y, end[i].r], 'same place: the colours alone change');
+    });
     assert.deepStrictEqual(G.mix(null, PAL, 0.3), PAL);
     const rr = new Recorder(100, 100);
     assert.strictEqual(G.draw(rr, L, [], 3, 'calm'), 0);

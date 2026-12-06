@@ -8,7 +8,8 @@
  *                                  radius (it fades out towards it), a: its opacity at the middle
  *   draw(rec, L, pal, t, mode, night) the clouds as shaded triangles (record.js shadedTris: the renderer blends
  *                                  the colours across them on the GPU); nothing for an empty palette
- *   mix(a, b, f)                -> palette a turning into b (f 0..1: the cover's cross-fade)
+ *   mix(a, b, f)                -> palette a turning into b (f 0..1: the cover's cross-fade); at least one colour
+ *                                  per cloud, so each cloud goes from its old colour to its new one without a jump
  *   MODES                       -> { calm, lively }: speed, reach and strength
  *
  * night (design Nacht, black): 'halo' (default) only a faint halo round the cover, 'full' as the other designs,
@@ -188,7 +189,7 @@ function draw(rec, L, pal, t, mode, night) {
 function mix(a, b, f) {
     if (!a || !a.length) return b || [];
     if (!b || !b.length || f >= 1) return f >= 1 ? b || [] : a;
-    const n = Math.max(a.length, b.length), out = [];
+    const n = Math.max(a.length, b.length, CLOUDS.length), out = [];
     for (let i = 0; i < n; i++) {
         const p = a[i % a.length], q = b[i % b.length];
         out.push([0, 1, 2].map((ch) => Math.round(p[ch] + (q[ch] - p[ch]) * f)));

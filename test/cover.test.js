@@ -94,3 +94,31 @@ test('Szene: Design-Hintergründe (einfarbig, Verlauf ins Cover, Schallplatte) b
     const N = cs.scene(e, P.layout(960, 360, false, { design: 'nacht' }));
     assert.deepStrictEqual(Array.from(N.data.slice(0, 3)), [0, 0, 0], 'Nacht: black');
 });
+
+test('cover: front mit dem behaltenen Hintergrund (keepBg) gleich wie ohne, in jedem Design und im Ruhemodus', async () => {
+    const P = app('player');
+    const png = fs.readFileSync(path.join(__dirname, 'fixtures/cover.png'));
+    for (const d of P.DESIGNS) {
+        for (const idle of [false, true]) {
+            const L = P.layout(960, 360, idle, { design: d });
+            const a = new Covers({ maxScenes: 4 }), b = new Covers({ maxScenes: 4 });
+            const ea = await a.add('x', png), eb = await b.add('x', png);
+            a.scene(ea, L);
+            b.scene(eb, L, { keepBg: true });
+            const fa = a.front(ea, L), fb = b.front(eb, L);
+            if (!fa) { assert.strictEqual(fb, null, d); continue; }
+            assert.deepStrictEqual([fb.x, fb.y, fb.w, fb.h], [fa.x, fa.y, fa.w, fa.h], d);
+            assert.ok(Buffer.from(fa.data.buffer).equals(Buffer.from(fb.data.buffer)), d + (idle ? ' idle' : '') + ': same front');
+            assert.strictEqual(b.bgs.size, 0, 'front took it');
+            assert.strictEqual(b.built, 2);
+        }
+    }
+    // kept but no front: dropBgs lets it go; no keepBg without a cover in the layout
+    const c = new Covers({ maxScenes: 4 }), e = await c.add('x', png);
+    c.scene(e, L, { keepBg: true });
+    assert.strictEqual(c.bgs.size, 1);
+    c.dropBgs();
+    assert.strictEqual(c.bgs.size, 0);
+    c.scene(e, Object.assign({}, L, { key: 'none', cover: null }), { keepBg: true });
+    assert.strictEqual(c.bgs.size, 0);
+});

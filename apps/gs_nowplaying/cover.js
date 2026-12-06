@@ -14,6 +14,7 @@ const I = require('./img');
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_SCENES = 12;
+const MAX_BGS = 2;
 const NEUTRAL_TOP = [0x1d, 0x20, 0x28], NEUTRAL_BOTTOM = [0x0b, 0x0c, 0x10];
 const PLACEHOLDER_TOP = [0x2c, 0x30, 0x3a], PLACEHOLDER_BOTTOM = [0x22, 0x25, 0x2d]; // around #262a33
 
@@ -36,8 +37,10 @@ class Covers {
         this.entries = new Map();   // id -> entry, oldest first
         this.pending = new Map();   // id -> Promise while decoding
         this.scenes = new Map();    // id|key -> image, oldest first
+        this.bgs = new Map();       // id|key -> the scene's background without the cover (scene(.., { keepBg })), for front()
         this.lastError = null;
         this.lastDecodeMs = 0;
+        this.built = 0;             // scenes and fronts built (not from the cache), for the caller's log and GC
     }
 
     /** Decode and prepare a cover. Resolves to the entry, or null on error (see stats().lastError). */
@@ -84,8 +87,13 @@ class Covers {
         return e;
     }
 
-    /** Opaque RGBA scene of size L.w x L.h for entry (null = neutral glass). Cached per entry id and L.key. */
-    scene(entry, L) {
+    /**
+     * Opaque RGBA scene of size L.w x L.h for entry (null = neutral glass). Cached per entry id and L.key.
+     * opts.keepBg: also keep the scene's background without the cover for front(), which then need not build it
+     * again (the most expensive part of a front: ~250 ms per layout on the car). front() takes it; dropBgs() drops
+     * what no front took.
+     */
+    scene(entry, L, opts) {
         const key = (entry ? entry.id : 'none') + '|' + L.key;
         const hit = this.scenes.get(key);
         if (hit) {
@@ -93,7 +101,9 @@ class Covers {
             this.scenes.set(key, hit);
             return hit;
         }
-        const im = entry ? this._coverScene(entry, L) : this._neutralScene(L);
+        this.built++;
+        const keep = !!(opts && opts.keepBg && entry && L.cover && L.cover.size > 0);
+        const im = entry ? this._coverScene(entry, L, keep ? (bg) => this._keepBg(key, bg) : null) : this._neutralScene(L);
         this.scenes.set(key, im);
         while (this.scenes.size > this.maxScenes) this.scenes.delete(this.scenes.keys().next().value);
         return im;
@@ -104,7 +114,17 @@ class Covers {
      * colour: L.bgColor [r, g, b], or the cover's mean colour times L.bgDark); L.disc { cx, cy, r, lr }: a record
      * under the cover with the cover as its label; L.fade { x0, x1 }: the cover runs out into the solid colour.
      */
-    _coverScene(entry, L) {
+    _keepBg(key, bg) {
+        this.bgs.delete(key);
+        this.bgs.set(key, bg);
+        while (this.bgs.size > MAX_BGS) this.bgs.delete(this.bgs.keys().next().value);
+    }
+
+    /** drop the backgrounds scene(.., { keepBg }) kept and no front() took */
+    dropBgs() { this.bgs.clear(); }
+
+    /** onBg(img): gets the background as front() needs it (no disc, shadow or cover; fade and shade applied) */
+    _coverScene(entry, L, onBg) {
         let bg, solid = null;
         if (L.bg === 'solid') {
             solid = L.bgColor || shade(I.average(entry.base), num(L.bgDark, 0.45));
@@ -114,6 +134,8 @@ class Covers {
             I.tone(bg, num(L.bright, 1), num(L.sat, 1), true);
         }
         I.vignette(bg, num(L.vignette, 0));
+        // (hfade and bottomShade work pixel by pixel: on a copy taken here they give what a scene without the cover would)
+        const plain = onBg ? I.copy(bg) : null;
         if (L.disc) I.disc(bg, L.disc.cx, L.disc.cy, L.disc.r, entry.sharp, L.disc.lr);
         const c = L.cover;
         if (c && c.size > 0) {
@@ -124,6 +146,11 @@ class Covers {
         }
         if (L.fade) I.hfade(bg, L.fade.x0, L.fade.x1, solid || [0, 0, 0]);
         I.bottomShade(bg, num(L.bottomShade, 0));
+        if (plain) {
+            if (L.fade) I.hfade(plain, L.fade.x0, L.fade.x1, solid || [0, 0, 0]);
+            I.bottomShade(plain, num(L.bottomShade, 0));
+            onBg(plain);
+        }
         return bg;
     }
 
@@ -139,8 +166,11 @@ class Covers {
         const key = entry.id + '|' + L.key + '|front';
         const hit = this.scenes.get(key);
         if (hit) { this.scenes.delete(key); this.scenes.set(key, hit); return hit; }
-        const full = this.scene(entry, L), w = L.w, h = L.h;
-        const bg = this._coverScene(entry, Object.assign({}, L, { cover: null, disc: null, shadow: null }));
+        this.built++;
+        const full = this.scene(entry, L), w = L.w, h = L.h, sk = entry.id + '|' + L.key;
+        let bg = this.bgs.get(sk);
+        this.bgs.delete(sk);
+        if (!bg) bg = this._coverScene(entry, Object.assign({}, L, { cover: null, disc: null, shadow: null }));
         const c = L.cover, dk = L.disc, sh = L.shadow, F = L.fade;
         // where to look: the cover (and the shadow's reach round it), the record, the fade
         const m = sh ? (sh.blur || 0) * 1.5 + Math.abs(sh.dy || 0) + 2 : 2;

@@ -26,7 +26,8 @@ test('Player: Überblendung beim Coverwechsel', () => {
     const p = new P.Player({}); p.input(0);
     p.cover('a', 0); assert.strictEqual(p.step(10).xfade, null);
     p.cover('b', 100); const s = p.step(300); assert.ok(s.xfade && s.xfade.prev === 'a' && s.animating);
-    assert.strictEqual(p.step(600).xfade, null);
+    assert.ok(p.step(1500).xfade, 'still fading after 1.4 s');
+    assert.strictEqual(p.step(1700).xfade, null);
 });
 test('Player: Ruhemodus aus', () => {
     const p = new P.Player({ idle: false }); p.input(0); assert.strictEqual(p.step(60000).idle, 0);
@@ -124,7 +125,7 @@ test('Player: gleiches Cover ohne Überblendung, neues während der Überblendun
     const p = new P.Player({}); p.input(0);
     p.cover('a', 0); p.cover('a', 50); assert.strictEqual(p.step(60).xfade, null);
     p.cover('b', 100); const s = p.step(100); assert.strictEqual(s.xfade.t, 0);
-    assert.ok(Math.abs(p.step(200).xfade.t - 0.25) < 1e-9);
+    assert.ok(Math.abs(p.step(200).xfade.t - 100 / 1500) < 1e-9);
     p.cover('c', 200); const s2 = p.step(200); assert.strictEqual(s2.xfade.prev, 'b'); assert.strictEqual(s2.xfade.t, 0);
     assert.ok(!p.step(5000).animating);
     // from no cover (null) to a cover: nothing to fade from

@@ -11,11 +11,11 @@
  *   localize(schema)    -> the settings' labels and option names (app.json, English) in the current language,
  *                          in place (the kit's settings sheet reads them as it draws)
  *
- * Only what the page, the tile and the settings show. The diagnosis stays German (a tool for the car's log).
+ * Only what the page and the settings show. The diagnosis stays German (a tool for the car's log).
  */
 
 const DE = {
-    // page and tile
+    // page
     'Nothing playing': 'Keine Wiedergabe',
     'No data': 'Keine Daten',
     'NOW PLAYING': 'LÄUFT GERADE',

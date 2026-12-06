@@ -69,7 +69,13 @@ test('renderd: mgu-render/1 mit Pixmaps - X_PIXMAP, X_PIXELS in Zeilenbändern, 
         r.image(9101, 10, 20, 300, 200);
         r.alpha(1);
         r.text('x', 5, 50, 20, '#ffffff');
+        const writes = [], w0 = f.c._write.bind(f.c);
+        f.c._write = (b) => { writes.push(b); return w0(b); };
         f.c.frame(r);
+        f.c._write = w0;
+        // the rows go out as views of the picture itself: no buffer of a MB or more is made for them
+        assert.ok(writes.some((b) => b.buffer === data.buffer), 'rows from the picture itself');
+        assert.ok(writes.every((b) => b.buffer === data.buffer || b.length < 1 << 20), 'no big copies: ' + writes.map((b) => b.length).join(','));
         m = f.read();
         const def = m.filter((x) => x.type === X.PIXMAP), px = m.filter((x) => x.type === X.PIXELS), fr = m.filter((x) => x.type === 7);
         assert.strictEqual(m.filter((x) => x.type === 9 || x.type === 10).length, 0, 'no IMAGE / CLAIM numbers');

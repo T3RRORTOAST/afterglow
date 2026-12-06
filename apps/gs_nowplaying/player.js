@@ -64,7 +64,8 @@ class Player {
         this.idleMs = o.idleMs === undefined ? 8000 : o.idleMs;
         this.fadeMs = o.fadeMs === undefined ? 800 : o.fadeMs;
         this.wakeMs = o.wakeMs === undefined ? 400 : o.wakeMs;
-        this.xfadeMs = o.xfadeMs === undefined ? 400 : o.xfadeMs;
+        // a new cover: picture and glow colours fade over 1.5 s (eased in and out), the clouds keep their way (0.6.0)
+        this.xfadeMs = o.xfadeMs === undefined ? 1500 : o.xfadeMs;
         this.enabled = o.idle === undefined ? true : !!o.idle;
         this.lastInput = null;     // null: the first step() starts the clock
         this.wake = null;          // { from, at }: waking up from idle value `from`

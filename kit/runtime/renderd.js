@@ -389,14 +389,20 @@ class RenderClient extends EventEmitter {
         }
         const row = w * 4, rows = Math.max(1, Math.min(h, Math.floor(PIXELS_BYTES / row)));
         const src = Buffer.from(im.data.buffer, im.data.byteOffset, w * h * 4);
+        // each X_PIXELS: its 32-byte head, then the rows straight from the picture (a view, not a copy). A picture is
+        // not changed once given to setImage (a change is a new setImage), so the socket may hold the view until sent.
+        // (now-playing patch: a 1920x720 scene was copied into new buffers of up to 4 MB, ~5.5 MB a scene, freed late)
+        const cork = this.fd === null && this.sock && this.sock.cork ? this.sock : null;
+        if (cork) cork.cork();
         for (let y = 0; y < h; y += rows) {
-            const rh = Math.min(rows, h - y), n = rh * row, b = this._imageBuf(8 + 24 + n);
+            const rh = Math.min(rows, h - y), n = rh * row, b = Buffer.allocUnsafe(32);
             b.writeUInt32LE(X.PIXELS, 0); b.writeUInt32LE(24 + n, 4);
             b.writeUInt32LE(id, 8); b.writeUInt32LE(1, 12);
             b.writeUInt32LE(0, 16); b.writeUInt32LE(y, 20); b.writeUInt32LE(w, 24); b.writeUInt32LE(rh, 28);
-            src.copy(b, 32, y * row, y * row + n);
             this._write(b);
+            this._write(src.slice(y * row, y * row + n));
         }
+        if (cork) cork.uncork();
         this.sent.image.set(id, im.ver);
     }
     _ensureLayer(id) {

@@ -103,3 +103,25 @@ test('glow clock: Wanduhr, aber höchstens 50 ms je Bild - nach einem Hänger ke
     assert.strictEqual(c(1433), after, 'same instant: same time');
     assert.strictEqual(c(1400), after, 'clock going back: holds');
 });
+
+test('hitch: GC-Einträge werden nach dem Lesen gelöscht (Node 8 behält sie sonst für immer)', () => {
+    let cb = null, cleared = 0, opts = null;
+    const ph = {
+        PerformanceObserver: function (fn) { cb = fn; this.observe = (o) => { opts = o; }; },
+        performance: { clearGC: () => { cleared++; } },
+    };
+    const seen = [];
+    const obs = watchGc({ gc: (k, s, d) => seen.push([k, s, d]) }, ph);
+    assert.ok(obs);
+    assert.deepStrictEqual(opts.entryTypes, ['gc']);
+    cb({ getEntries: () => [{ kind: 2, startTime: 10, duration: 50 }, { kind: 1, startTime: 70, duration: 2 }] });
+    assert.deepStrictEqual(seen, [[2, 10, 50], [1, 70, 2]]);
+    assert.strictEqual(cleared, 1);
+    // a Node without clearGC (10 and later): nothing to clear, no error
+    const ph2 = { PerformanceObserver: function (fn) { cb = fn; this.observe = () => {}; }, performance: {} };
+    assert.ok(watchGc({ gc: () => {} }, ph2));
+    cb({ getEntries: () => [{ kind: 1, startTime: 1, duration: 1 }] });
+    // with the real perf_hooks of this Node: entries do not pile up in the timeline
+    const real = require('perf_hooks');
+    assert.ok(watchGc({ gc: () => {} }, real));
+});

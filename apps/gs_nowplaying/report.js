@@ -3,12 +3,11 @@
  * report.js - the diagnosis in pages (for the DIAG screen's tabs) and as a report file.
  *
  * pages(src) -> [{ name, rows }], rows = [[label, value], ...] (strings, at most ROWS per page, so a photo of
- * the page shows all of it). src = { media, covers, info, players, probe, hmi } where
+ * the page shows all of it). src = { media, covers, info, players, probe } where
  *   players = the MediaPlayer sources (players.js) or null (demo)
  *   info  = { version, mode(), renderer(), startedAt }
  *   probe = the read-only media probe (probe.js) or null
- *   hmi   = { state, report, rows() } of the home-tile layout scan (hmi_scan.js) or null
- * Only states, counts, sizes, formats and names of interfaces / layouts: never titles, artists or pictures.
+ * Only states, counts, sizes, formats and names of interfaces: never titles, artists or pictures.
  *
  * write(dir, src, fsMod) writes diagnose.json (everything, for a copy over ENET) and diagnose.txt (the pages as
  * text) into the app's data folder; -> Promise<{ ok, bytes, error }>, never throws.
@@ -16,7 +15,7 @@
 const path = require('path');
 
 const ROWS = 12;
-const NAMES = ['Quelle', 'Cover', 'Schnittstellen', 'HMI-Kacheln', 'System'];
+const NAMES = ['Quelle', 'Cover', 'Schnittstellen', 'System'];
 
 /** 'ffd8ff..' -> 'JPEG', '89504e47' -> 'PNG' (the first bytes of a cover, as hex) */
 function headFormat(head) {
@@ -87,7 +86,7 @@ function coverRows(src, now) {
 
 /**
  * How the platform started this Node: its options (the app manager's), whether a full GC can be forced (global.gc,
- * --expose-gc: the kit's widget loop uses it) and the heap's limit. For the log and the System page.
+ * --expose-gc) and the heap's limit. For the log and the System page.
  */
 function nodeStart() {
     let lim = null;
@@ -119,8 +118,7 @@ function pages(src, now, forFile) {
         { name: NAMES[0], rows: safeRows(() => sourceRows(src, now), 'Quelle') },
         { name: NAMES[1], rows: safeRows(() => coverRows(src, now), 'Cover') },
         { name: NAMES[2], rows: src.probe ? safeRows(() => src.probe.rows({ noText: !!forFile }), 'Probe') : [['Status', 'nicht aktiv (Demo oder keine SOME/IP)']] },
-        { name: NAMES[3], rows: src.hmi ? safeRows(() => src.hmi.rows(), 'HMI-Scan') : [['Status', 'nicht aktiv']] },
-        { name: NAMES[4], rows: safeRows(() => systemRows(src, now), 'System') },
+        { name: NAMES[3], rows: safeRows(() => systemRows(src, now), 'System') },
     ];
 }
 
@@ -148,11 +146,10 @@ function write(dir, src, fsMod, now) {
         let ps, json;
         try {
             ps = pages(src, now, true);
-            let brief = null, hmi = null;
+            let brief = null;
             try { brief = src.probe && src.probe.brief ? src.probe.brief() : null; } catch (e) { brief = { error: String(e && e.message || e) }; }
-            try { hmi = src.hmi ? src.hmi.report || { state: src.hmi.state } : null; } catch (e) { hmi = { error: String(e && e.message || e) }; }
             json = JSON.stringify({ v: 1, app: 'gs_nowplaying', version: src.info.version, at: stamp(now),
-                pages: ps, probe: brief, hmiScan: hmi }, null, 1);
+                pages: ps, probe: brief }, null, 1);
         } catch (e) {
             resolve({ ok: false, bytes: 0, error: String(e && e.message || e), at: now });
             return;

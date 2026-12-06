@@ -6,21 +6,22 @@ An iDrive 7 app (MGU, central display 1920×720) that shows the song that is pla
 
 ![Full screen: cover on the left, title, timeline and buttons on the right](docs/screenshots/player.jpg)
 
-| Home-screen tile (large) | Idle mode | Controls on the left |
-|---|---|---|
-| ![Tile](docs/screenshots/tile.jpg) | ![Idle mode: only the cover](docs/screenshots/player-idle.jpg) | ![Mirrored](docs/screenshots/player-left.jpg) |
+| Idle mode | Controls on the left |
+|---|---|
+| ![Idle mode: only the cover](docs/screenshots/player-idle.jpg) | ![Mirrored](docs/screenshots/player-left.jpg) |
 
-<sub>Rendered with the app's own drawing code (`P.draw`, `tile.draw`); the cover and the song are made up. In the car the
-HMI crops the tile and lays its own shadow over it.</sub>
+<sub>Rendered with the app's own drawing code (`P.draw`); the cover and the song are made up.</sub>
 
-- **Home-screen tile "Glass":** the blurred cover as the background, the sharp cover on it, title, artist and a thin
-  timeline with times. No buttons. A tap opens the full screen.
 - **Full screen for night drives:** the cover on the left; title, artist, album, timeline and buttons on the right, over
   a blurred cover background. After 8 s without input (adjustable, can be switched off) the **idle mode** follows:
   everything but the cover fades out, the background gets darker and the timeline becomes a hairline. Any input (tap,
   turn, press) wakes the screen; the first input in idle mode only wakes it.
 - **Glow (optional):** soft clouds in the cover's colours drift slowly behind the cover. *Calm* (the default) or
-  *Lively* (stronger, more saturated and faster), or off. Full screen only, never on the tile.
+  *Lively* (stronger, more saturated and faster), or off.
+- **Soft song changes:** a new cover fades in over 1.5 s (eased in and out); the glow's colours fade with it, each
+  cloud from its old colour to its new one, while the clouds keep their paths.
+- **No home-screen tile** (since 0.6.0): drawing it and handing it to the HMI as a PNG every second cost the page
+  60–140 ms each time in the car, also while the full screen showed. The app is opened from the app menu.
 - **Controls in the full screen** (GPU renderer): tap ⏮ ⏯ ⏭, or turn the controller (a ring moves over the three
   buttons) and press. A long press (1 s) opens the diagnosis; pushing left goes back. Every press lights up briefly.
   **Seeking:** put a finger on the timeline and drag. The knob follows, the time shows the target, and on release the
@@ -86,9 +87,17 @@ How it is drawn, so it stays cheap:
   frame later, because Node 8 reports a garbage collection only after the late frame request has arrived.
 - **No forced garbage collection while the page shows:** the kit's tile loop forced a full garbage collection
   (`global.gc()`, which the car's Node allows) every third second, even while the glowing page showed. On the car each
-  one stopped the app for 20–150 ms (0.5.1: 294 in 13 minutes, the cause of the stutters). It now does so only after a
-  third tile picture it really drew, and never while the renderer draws one of the app's screens
-  (`kit/PATCHES-np.md`).
+  one stopped the app for 20–150 ms (0.5.1: 294 in 13 minutes). Fixed in 0.5.2 (`kit/PATCHES-np.md`); since 0.6.0
+  the app has no tile at all.
+- **Memory at a song change (0.6.0):** the app keeps two sets of picture ids and uses them in turn, so the old cover
+  stays where it is for the cross-fade instead of being uploaded a second time, and lets its pixels go once the fade
+  is over. The renderer gets the pixel rows straight from the picture (no copies of up to 4 MB), the cover's background
+  is built once for the scene and the glow front, the cache holds only the shown cover's four pictures, and a full
+  garbage collection runs right after the new pictures are built (in the pause that the build makes anyway). The four
+  pictures are built one per step, the page going on between them. Node 8 on the Mac, 130 s, a new cover every 25 s:
+  external memory at most 48 instead of 107 MB, RSS at most 109 instead of 155 MB.
+- **Node 8 kept every garbage collection** the stutter meter watches in its performance timeline, for good, and from
+  the 150th on printed a warning with a stack at each one. Fixed in 0.6.0 (`performance.clearGC()`, `hitch.js`).
 
 ## Language
 
@@ -98,7 +107,7 @@ How it is drawn, so it stays cheap:
   kept for the next start, so the first frame is already in the right language. The log shows
   `HMI language: <value> -> de|en`.
 - **Setting Language:** Automatic / Deutsch / English.
-- The page, the tile and the settings list are drawn in the chosen language (`lang.js`). Texts the HMI itself shows
+- The page and the settings list are drawn in the chosen language (`lang.js`). Texts the HMI itself shows
   (the app's settings screen without the renderer, the "Diagnosis" button) come from the HMI's language tables:
   English in all of them, German in `de_DE` (`"hmiTexts"` in `app.json`).
 - The diagnosis stays German: it is a tool for reading the car's log.
@@ -165,21 +174,20 @@ Without the GPU renderer the app opens the HMI's settings list instead.
   work; a short stutter every 10–15 s. 0.5.1 reuses the frame buffers and measures the stutters (see Glow).
   **0.5.1 in the car:** 364 stutters in 13 minutes (GC 219, App 144, Renderer 1) and 294 full garbage collections,
   the longest 145 ms: the kit's forced collection every third second (fixed in 0.5.2). The app also stopped three
-  times in 1.5 hours; why is open. 0.5.2 logs the memory every minute, the Node's start options and a stop from
-  outside (`SIGTERM`), so the next log shows the reason.
-- The large tile: the HMI crops about 9 % at the sides and about 8 % at the top and bottom, and lays its own dark shadow
-  over the top and bottom, which the app cannot remove. The content stays clear of it (`startWidget.safe` =
-  [side, top, bottom]): a small cover on the left; title, artist and a short timeline on the right.
-- The half tile shows text in the HMI's text fields. Umlauts get there through the tile's text list as a StringId
-  (`kit/runtime/widget-text.js`, `startWidget.unicodeText`), the way BMW's own media tile shows them. If that fails, the
-  kit rewrites them (Ü → Ue); the log says once `widget text: Unicode ueber StringId` or why not.
+  times in 1.5 hours. **0.5.2 in the car:** the stops are the app manager's: `shutdown requested by MainApp` at an RSS
+  of 230 MB, a `SIGTERM` at 180 MB. The memory rose only while the full screen showed and songs changed (75 → 208 MB;
+  the JavaScript heap stayed at ~22 MB, the rest were pictures). Still ~1 stutter a second of 85–140 ms: the home-screen
+  tile, drawn and sent as a PNG every second even behind the full screen. A song change stopped the page for ~1 s (the
+  four pictures built in one go). 0.6.0 addresses all three (see Glow); not yet checked in the car.
+- A tile placed on the home screen with an older version may stay as an empty tile after the update to 0.6.0; it can
+  be removed in the HMI's home-screen editing.
 - Seeking right to the start goes to 0:01: in the G23 `setTime(0)` was not taken, every other time was.
 
 ## Structure
 
 ```
 apps/gs_nowplaying/
-  main.js     ties everything together: sources, control, covers, tile, full screen, glow, language, diagnosis, controller
+  main.js     ties everything together: sources, control, covers, full screen, glow, language, diagnosis, controller
   players.js  MediaPlayer per source: title, time, state, cover file; buttons and seeking
   media.js    model: MediaPlayer first, else HmiMediaState (meta.js: reading fields, chunks.js: cover chunks)
   demo.js     demo songs for the PC and the emulator
@@ -189,15 +197,12 @@ apps/gs_nowplaying/
   glow.js     the glow: colours from the cover, cloud paths per mode, triangles per frame, its own clock
   hitch.js    stutter meter: renderer ticks, the app's answers, Node's garbage collections
   lang.js     English and German words, the HMI language, the settings' labels
-  tile.js     tile (a picture for the large one, text cells for the half one)
   player.js   full screen, idle mode, cross-fades, the glow layer
   designs.js  the eight designs' overlays (text, timeline, buttons)
   diag.js     draws the diagnosis in the full screen (page, paging, closing)
   NOTICE      origin and licence texts, goes into the package
-  report.js   diagnosis in five pages and as a file (diagnose.txt / diagnose.json)
-  hmijob.js   starts the tile scan once, late, and stores the result
-  hmi_scan.js reads HmiMain3D and the .pbw files: which home-screen tiles carry pictures (read only)
-  fmt.js      times, ASCII transliteration, shortening
+  report.js   diagnosis in four pages and as a file (diagnose.txt / diagnose.json)
+  fmt.js      times, shortening, easing
   icon.png    app icon, 140×140 (tools/make_np_icon.js)
 kit/          copy of cauliflowermossgrape/idrive7-apps (runtime, renderer 2.1.11, tools)
               plus own font atlases kit/runtime/fonts/np_*.json (with umlauts)
@@ -222,11 +227,10 @@ and time on the right, so a photo speaks for itself. The diagnosis is in German.
 | Quelle (source) | source shown, whether controllable, last command and answer, MediaPlayer sources, display mode (glow, renderer fps and ms, language), renderer |
 | Cover | chunks, format (JPEG/PNG), size, decode time, errors; cover files read, error code and folder |
 | Schnittstellen (interfaces) | all media sources side by side (MediaPlayer per source, HmiMediaState, CarPlay, catalogue) |
-| HMI-Kacheln (HMI tiles) | the HMI's tile templates: which carry a picture, with mask, size (scan 60 s after start, once per HMI version) |
 | System | uptime, Node and its start options (whether a GC can be forced, heap limit), memory with the highest RSS, stutters (count by cause, the last one, garbage collection), state of the report file |
 
 The app writes the same values as `diagnose.txt` and `diagnose.json` into its data folder: 90 s after start, every
-10 min, and every 10 s while the diagnosis is open. Plus `hmi_scan.json`. No titles, artists or pictures. To fetch them
+10 min, and every 10 s while the diagnosis is open. No titles, artists or pictures. To fetch them
 over ENET, read only: `setup/4-nowplaying-diagnose-holen.sh` puts the files and the app's log under
 `setup/state/nowplaying/`.
 
@@ -278,7 +282,7 @@ than 2.1.11).
   top of the app folder because `build.py` packs subfolders into `.pack` files (a `require` into one would miss in the
   car).
 - Fonts `np_*`: baked from the Ubuntu font family (Ubuntu Font Licence 1.0, https://ubuntu.com/legal/font-licence).
-- `hmi_scan.js` and `probe.js` take parts of arefahmad/idrive7-apps (MIT). Origin and all licence texts are in
+- `probe.js` takes parts of arefahmad/idrive7-apps (MIT). Origin and all licence texts are in
   `apps/gs_nowplaying/NOTICE`; the file goes into the package.
 - How the cover chunks are put together is written independently. The field names of `HmiMediaState` come from the
   public app "Cockpit Plus" (GPL-3.0), whose code was not taken.

@@ -2,7 +2,6 @@
 
 | Datei | Quelle | Lizenz |
 |---|---|---|
-| `hmi_scan.js` (Teile) | arefahmad/idrive7-apps, `kit/runtime/hmi_widgets.js` @ 9b3646c: Lesen der Bezeichnertabelle von HmiMain3D über einen Seiten-Cache, schemaloser Protobuf-Leser, Aufbau der `.pbw`-Definitionen (Kinder, Parameterbindungen), Verfolgen von Kindern, deren Typ selbst ein Layout ist. Angepasst und erweitert (Masken entlang des ganzen Pfads, Textzellen, Boxgrößen, Größenvarianten, Zusammenfassungen, Zeitlimit, Fehlercodes, `rows()`). | MIT, (c) 2026 Aref und Mitwirkende; Text unten. Die Datei liegt dort unter `kit/`, das zusätzlich die MIT-Hinweise von cauliflowermossgrape (wie unser `LICENSE`) und Nick G trägt. |
 | `probe.js` (Teile) | arefahmad/idrive7-apps, `apps/aref_carlyrics/car/nowplaying.js` @ 9b3646c: Erkennen des Lieds an Feldnamen (Titel, Interpret, Album, Dauer, Position, keine Listenposition), Umformen von BMWs Metadatenlisten (`[{ key: 'TITLE', value: { stringValue } }]`), Lesen von MediaPlayer `currentItemMetadata` / `currentItemTime`, Rangfolge der Quellen, Suche im SOME/IP-Katalog nach Interfaces mit Liedangaben. Angepasst (nur in `app.json` erklärte, lesende Felder statt `"*"`, Instanzen aus dem Katalog, kleine Wertkopien, ein Kandidat je Quelle, deutsche `rows()`, `brief()` ohne Freitext, nichts davon im Log). | MIT, (c) 2026 Aref; Text unten. |
 | `jpeg_decoder.js` | jpeg-js 0.4.4 | BSD-3-Clause, Text unten |
 

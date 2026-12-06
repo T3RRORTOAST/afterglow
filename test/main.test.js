@@ -1,5 +1,5 @@
 'use strict';
-// main.js wired against a fake kit runtime (ctx): demo source, widget, full-screen page, controller, diag.
+// main.js wired against a fake kit runtime (ctx): demo source, full-screen page, controller, diag.
 const fs = require('fs');
 const path = require('path');
 const Module = require('module');
@@ -30,7 +30,7 @@ const DEMO_WORDS = /Nachtfahrt|Glasbl|Ölspur|Ännchen|Midnight Ferry|Harbor|Lic
 
 function fakeCtx(opts) {
     const o = Object.assign({ full: true, demo: 'on', idle: true }, opts || {});
-    const st = { images: [], cells: [], logs: [], opened: [], closed: [], grabs: [], loops: {}, widgetFn: null, ccuFn: null, ccuOpts: null, tapFn: null, clicks: {} };
+    const st = { images: [], logs: [], opened: [], closed: [], grabs: [], loops: {}, ccuFn: null, ccuOpts: null, tapFn: null, clicks: {} };
     const log = {
         info: (s) => st.logs.push(String(s)), warn: (s) => st.logs.push(String(s)),
         error: (a, b) => st.logs.push(String(a) + ' ' + String(b && b.stack || b || '')),
@@ -49,7 +49,6 @@ function fakeCtx(opts) {
         onTap: (fn) => { st.tapFn = fn; },
         onTouch: (fn) => { st.touchFn = fn; },
         onTab: (fn) => { st.tabFn = fn; },
-        widget: { loop: (fps, fn) => { st.widgetFn = fn; }, set: (id, k, v, t) => st.cells.push([id, k, v, t]), onChange: () => {} },
         signals: o.signals || { hasNative: () => false, watch: () => Promise.resolve({ error: 'someip native module not available' }) },
         controller: { grab: (on) => st.grabs.push(on), onInput: (fn, opts) => { st.ccuFn = fn; st.ccuOpts = opts; } },
         canvas: (w, h) => {
@@ -84,7 +83,7 @@ test('main: ccuEvent erkennt Drehen, Drücken, langes Drücken, Kippen', () => {
     assert.strictEqual(main.headFormat('ffd8ffe0'), 'JPEG'); assert.strictEqual(main.headFormat('89504e47'), 'PNG');
 });
 
-test('main: Demo, Kachel, Vollbild und Diagnose zusammen (GPU-Vollbild)', () => withTimers(async () => {
+test('main: Demo, Vollbild und Diagnose zusammen (GPU-Vollbild)', () => withTimers(async () => {
     const st = fakeCtx({ full: true });
     await impl.start(st.ctx);
     await wait(1600);                                   // demo covers arrive, decode, scenes build
@@ -92,17 +91,7 @@ test('main: Demo, Kachel, Vollbild und Diagnose zusammen (GPU-Vollbild)', () => 
     assert.ok(st.images.indexOf('PLAYER_GFX') >= 0);
     assert.ok(imageById.has(7102) && imageById.has(7103), 'player scenes');
     assert.strictEqual(imageById.get(7102).w, 1920);
-    // widget: big draws a picture, small fills cells
-    const big = await st.widgetFn({ spawnId: 1, big: true, size: 2, visible: true });
-    assert.ok(big instanceof Canvas && big.w === 768 && big.h === 512);
-    await wait(200);
-    const big2 = await st.widgetFn({ spawnId: 1, big: true, size: 2, visible: true });
-    assert.ok(imageById.has(7101), 'tile scene');
-    writePreview('main-tile', big2);
-    assert.strictEqual(await st.widgetFn({ spawnId: 2, big: false, size: 1, visible: true }), null);
-    const title = st.cells.filter((c) => c[0] === 2 && c[1] === 'Title').pop();
-    // the half tile's cells: the text as it is, with umlauts (the kit's widget-text.js sends it as a StringId)
-    assert.ok(title && title[2] === 'Nachtfahrt über München', JSON.stringify(title));
+    assert.ok(!imageById.has(7101), 'no home-screen tile any more');
     // controller: held while full screen; a long press while awake opens the diagnosis - in this screen
     await wait(250);
     assert.deepStrictEqual(st.grabs.slice(-1), [true]);
@@ -119,7 +108,7 @@ test('main: Demo, Kachel, Vollbild und Diagnose zusammen (GPU-Vollbild)', () => 
     cv.targets.find((t) => t.key === 'diag_next').run();
     cv = await st.loops.PLAYER().then(() => st.last);
     assert.ok(cv.said.indexOf('Diagnose · Cover') >= 0);
-    assert.ok(cv.said.some((x) => /Seite 2\/5/.test(x)));
+    assert.ok(cv.said.some((x) => /Seite 2\/4/.test(x)));
     cv.targets.find((t) => t.key === 'diag_prev').run(); cv.targets.find((t) => t.key === 'diag_prev').run();
     cv = await st.loops.PLAYER().then(() => st.last);
     assert.ok(cv.said.indexOf('Diagnose · System') >= 0);
@@ -183,17 +172,20 @@ const { pack } = kit('record');
 /** the frame draws something in colour c (the press highlight, the controller's ring: colours used for nothing else) */
 const uses = (cv, c) => Array.prototype.indexOf.call(cv.words(), pack(c)) >= 0;
 const PRESS = [255, 255, 255, 72], PRESS_PLAY = [255, 255, 255, 90], RING = [255, 255, 255, 235];
-/** the title the demo source shows now (through the widget's small-tile cells) */
-/** a cell of the small tile now (the demo's position: TimeElapsed, Progress) */
-async function smallCell(st, name) {
-    await st.widgetFn({ spawnId: 9, big: false, size: 1, visible: true });
-    const c = st.cells.filter((x) => x[0] === 9 && x[1] === name).pop();
-    return c ? c[2] : null;
-}
+const SONG_TITLES = require(path.join(APP, 'demo.js')).SONGS.map((x) => x.title);
+/** the demo title the page shows now */
 async function shownTitle(st) {
-    await st.widgetFn({ spawnId: 9, big: false, size: 1, visible: true });
-    const c = st.cells.filter((x) => x[0] === 9 && x[1] === 'Title').pop();
-    return c ? c[2] : null;
+    const cv = await frame(st);
+    return cv.said.find((x) => SONG_TITLES.indexOf(x) >= 0) || null;
+}
+/** the position the page shows now, in % of the song (from its times: "m:ss" and "m:ss" or "-m:ss") */
+async function shownPct(st) {
+    const cv = await frame(st);
+    const sec = (x) => { const q = /^-?(\d+):(\d\d)$/.exec(x); return q ? Number(q[1]) * 60 + Number(q[2]) : null; };
+    const ts = cv.said.filter((x) => sec(x) !== null);
+    if (ts.length < 2) return null;
+    const el = sec(ts[0]), right = sec(ts[1]), tot = ts[1][0] === '-' ? el + right : right;
+    return tot ? Math.round(el / tot * 100) : null;
 }
 
 test('main: Tipp auf die Knöpfe steuert die Demo, Ziele in logischen px, Hervorhebung', () => withTimers(async () => {
@@ -428,7 +420,7 @@ test('main: Diagnose im Auto - Probe erst mit der Diagnose, nur watch, Datei ohn
     await wait(300);                                             // the report file written when the diagnosis opened
     const txt = fsm.readFileSync(path.join(st.ctx.dataDir, 'diagnose.txt'), 'utf8');
     const json = fsm.readFileSync(path.join(st.ctx.dataDir, 'diagnose.json'), 'utf8');
-    assert.ok(/== 3\/5 Schnittstellen ==/.test(txt), txt);
+    assert.ok(/== 3\/4 Schnittstellen ==/.test(txt), txt);
     assert.ok(!/Lied Y|Interpret X/.test(txt + json), 'no titles in the report file');
     assert.ok(JSON.parse(json).probe, 'probe brief in the json');
     assert.ok(JSON.parse(json).probe.status.some((r) => r.instance === 'ExternalDeviceBtA' && r.updates > 0), 'fed MediaPlayer values reach the probe');
@@ -498,7 +490,7 @@ test('main: Zeitleiste ziehen spult in der Demo, Knopf folgt dem Finger', () => 
     p = at(0.1, 200);
     assert.strictEqual(st.touchFn(3, p[0], p[1]), true);
     assert.deepStrictEqual(controls(st), ['control: seek (demo)']);
-    const pct = await smallCell(st, 'Progress');
+    const pct = await shownPct(st);
     assert.ok(pct >= 9 && pct <= 12, 'the demo song is at about 10 %: ' + pct);
     // a later touch elsewhere is not taken
     assert.strictEqual(st.touchFn(1, 100, 100), false);
@@ -543,7 +535,7 @@ test('main: Zeitleiste im Ruhemodus nur wecken; HmiMediaState allein nicht spulb
     assert.strictEqual(st.touchFn(3, L.bar.x + L.bar.w * 0.5, y), true);
     await wait(50);
     assert.deepStrictEqual(car.calls, [['MediaPlayer/ExternalDeviceBtA', 'setTime', { newTimeElapsed: 50000 }]]);
-    assert.strictEqual(await smallCell(st, 'Progress'), 50, 'the new position shows at once');
+    assert.strictEqual(await shownPct(st), 50, 'the new position shows at once');
     assert.deepStrictEqual(Array.from(new Set(car.used)).sort(), ['call', 'hasNative', 'proxy', 'watch']);
 }));
 
@@ -631,7 +623,7 @@ test('main: Glow auf dem nativen Renderer - Wolken und Cover-Fronten im Bild, Bi
     assert.ok(w.indexOf(OP.TRIS) >= 0, 'the clouds');
     assert.ok(w.indexOf(7106) >= 0, 'the cover front over them');
     assert.deepStrictEqual(fpsSent, [30]);
-    assert.ok(st.logs.some((l) => /^glow fronts: \d+x\d+/.test(l)));
+    assert.ok(st.logs.some((l) => /^scenes: \d+ built in \d+ ms \(glow fronts \d+x\d+/.test(l)), st.logs.filter((l) => /scenes/.test(l)).join("\n"));
     // a frame later: the clouds moved (the page animates)
     await wait(60);
     const w2 = Array.from((await frame(st)).words());
@@ -646,6 +638,31 @@ test('main: Glow auf dem nativen Renderer - Wolken und Cover-Fronten im Bild, Bi
     await impl.start(st3.ctx);
     for (let i = 0; i < 4; i++) { await wait(120); cv = await frame(st3); }
     assert.strictEqual(Array.from(cv.words()).indexOf(OP.TRIS), -1);
+}));
+
+test('main: neues Cover in den anderen Bildsatz, das alte bleibt für die Überblendung ohne zweiten Upload und geht danach', () => withTimers(async () => {
+    const gpu = { native: true, pixmaps: true, fps: () => {} };
+    const st = fakeCtx({ full: true, glow: 'lively', gpu });
+    await impl.start(st.ctx);
+    let cv = null;
+    for (let i = 0; i < 8; i++) { await wait(120); cv = await frame(st); }
+    const has = (c, id) => Array.from(c.words()).indexOf(id) >= 0;
+    const a = has(cv, 7102) ? 7102 : 7104, b = a === 7102 ? 7104 : 7102;
+    assert.ok(has(cv, a) && !has(cv, b), 'one set shown');
+    const verA = imageById.get(a).ver, dataA = imageById.get(a).data;
+    target(cv, 'next').run();
+    let mid = null;
+    for (let i = 0; i < 20 && !mid; i++) { await wait(30); cv = await frame(st); if (has(cv, b)) mid = cv; }
+    assert.ok(mid, 'the new cover in the other set');
+    assert.ok(has(mid, a), 'the old one still there, fading out');
+    assert.strictEqual(imageById.get(a).ver, verA, 'the old picture is not set again (no second upload)');
+    assert.strictEqual(imageById.get(a).data, dataA);
+    await wait(1700);                                   // the fade: 1.5 s
+    cv = await frame(st);
+    assert.ok(has(cv, b) && !has(cv, a), 'after the fade only the new set');
+    assert.strictEqual(imageById.get(a).data, null, 'the old set let its pixels go');
+    assert.strictEqual(imageById.get(a + 4).data, null, 'and its front');
+    assert.ok(!st.logs.some((l) => /Error/.test(l)), st.logs.filter((l) => /Error/.test(l)).join('\n'));
 }));
 
 test('main: Sprache der HMI (HMIContext) - DEUTSCH macht Seite und Blatt deutsch, gemerkt für den nächsten Start', () => withTimers(async () => {

@@ -1,8 +1,8 @@
 'use strict';
 /**
  * gs_nowplaying - shows the song the head unit plays (Bluetooth and whatever the HMI shows as media):
- *   - a home-screen widget ("glass": blurred cover, sharp cover, title, artist, timeline),
- *   - a full-screen page (cover left, text and timeline right) with an idle mode for night drives.
+ * a full-screen page (cover left, text and timeline right) with an idle mode for night drives. (The home-screen
+ * tile is gone since 0.6.0: drawing and pushing it as a PNG every second cost the page 60-140 ms each time.)
  * Sources: BMW's MediaPlayer per source (players.js: Bluetooth, CarPlay, USB - title, time, state and the cover
  * file) first, HmiMediaState[HMI_CID] (media.js) for the rest (radio ...), or demo data where there is no
  * SOME/IP (PC, emulator) or when the setting says so.
@@ -19,31 +19,33 @@
  *
  * Pictures: cover.js composes opaque scenes (blurred background, shadow, rounded cover) per cover and
  * layout; they go to the renderer with setImage only when they change. Text, timeline and buttons are
- * drawn live on top (tile.js, player.js). The log never holds titles, artists or picture contents.
+ * drawn live on top (player.js). The log never holds titles, artists or picture contents.
  */
 const mgu = require('./kit/mgu');
-const { Recorder, setImage, play } = require('./kit/record');
-const { Canvas } = require('./kit/canvas');
+const { Recorder, setImage, imageById } = require('./kit/record');
 const { Media } = require('./media');
 const { startDemo } = require('./demo');
 const { Covers } = require('./cover');
 const { sniff } = require('./decode');
-const tile = require('./tile');
 const P = require('./player');
 const diagUi = require('./diag');
 const { Players, MP, seekTarget } = require('./players');
 const report = require('./report');
-const { hmiJob } = require('./hmijob');
 const { Probe } = require('./probe');
 const { listSheet } = require('./kit/sheet');
 const glow = require('./glow');
+const { ease } = require('./fmt');
 const { Hitch, watchGc } = require('./hitch');
 const lang = require('./lang');
 const { headFormat } = report;
 
 const W = 1600, H = 520;                         // the app's logical page (software path, DIAG)
-const ID = { TILE: 7101, AWAKE: 7102, IDLE: 7103, PREV_AWAKE: 7104, PREV_IDLE: 7105,
-    FRONT_AWAKE: 7106, FRONT_IDLE: 7107, PREV_FRONT_AWAKE: 7108, PREV_FRONT_IDLE: 7109 };
+/*
+ * The page's pictures: two sets of ids, used in turn. A new cover goes into the other set, so the one shown so far
+ * stays where it is for the cross-fade (no second upload of 11+ MB); once the fade is over, that set lets its
+ * pictures go (Slots.drop) until the next cover.
+ */
+const PAIRS = [{ awake: 7102, idle: 7103, fa: 7106, fi: 7107 }, { awake: 7104, idle: 7105, fa: 7108, fi: 7109 }];
 const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
 const STEP_MS = 500;                             // time step of frames that don't animate (same frame = not sent)
 const FLASH_MS = 150;                            // a pressed button lights up this long
@@ -51,7 +53,6 @@ const LONG_MS = 1000;                            // a press held this long opens
 const BUTTONS = ['prev', 'play', 'next'];        // the controller's ring, left to right
 const MEM_SAMPLE_MS = 5000;                       // the highest RSS: sampled this often
 const MEM_LOG_MS = 60000;                         // and logged this often
-const HIDDEN_TILE_MS = 10000;                    // a placed widget that isn't showing: redrawn this rarely
 const PROBE_IDLE_MS = 30000;                     // the media probe stops this long after the diagnosis closed
 const HMS = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
 const REPORT_FIRST_MS = 90000;                   // the report file: first written this long after the start,
@@ -104,7 +105,7 @@ function stepped(m) {
 
 /**
  * Scene slots: an image id holds the scene of one cover entry in one layout. set() uploads only when
- * that pair changes; copy() hands a slot's picture to another id (the previous cover, for the cross-fade).
+ * that pair changes; drop() lets a slot's picture go (also the kit's copy: imageById keeps no pixels for it).
  * A front (cover.js front: premultiplied, see-through, { x, y, w, h, data }) goes up with premul; img null
  * empties the slot. get(id): the picture held (a front's place on the page).
  */
@@ -120,11 +121,12 @@ function Slots() {
             up(id, img);
             return true;
         },
-        copy(from, to) {
-            const h = held[from];
-            if (!h) { delete held[to]; return; }
-            held[to] = h;
-            up(to, h.img);
+        drop(id) {
+            if (!held[id]) return false;
+            delete held[id];
+            const im = imageById.get(id);
+            if (im) im.data = null;          // (its ver stays: the next set() is a new version, uploaded again)
+            return true;
         },
         has: (id) => !!held[id],
         get: (id) => (held[id] ? held[id].img : null),
@@ -148,7 +150,9 @@ mgu.run({
                 return orig(v);
             };
         });
-        const covers = new Covers({ maxScenes: 6 });   // scenes are up to 1920x720 (5.5 MB each), fronts smaller; the slots hold the shown ones
+        // scenes are up to 1920x720 (5.5 MB each), fronts ~2.5 MB: the cache holds the shown cover's four (awake, idle, two
+        // fronts) and no more; the previous cover's stay in their slots only for the cross-fade
+        const covers = new Covers({ maxScenes: 4 });
 
         /* ---------- language: the HMI's (HMIContext.currentDisplayLanguage), the setting, else English ---------- */
         let hmiLang = null, hmiRaw = null;               // what the HMI said (null: nothing yet)
@@ -223,49 +227,6 @@ mgu.run({
             }
             return e;
         };
-
-        /* ---------- home-screen widget ---------- */
-        const sw = spec.startWidget || { size: [384, 256], scale: 2, safe: [0.09, 0.2, 0.16] };
-        const TL = tile.geom(sw);
-        const cellsSent = {};
-        const tileDrawn = {};
-        let tileRec = null, tileCv = null, tileBusy = false;
-        function tileScene(m) {
-            const e = shownEntry(m);
-            const key = (e ? e.id : 'none') + '|' + TL.key;
-            if (slots.key(ID.TILE) === key) return true;
-            if (tileBusy) return slots.has(ID.TILE);
-            tileBusy = true;
-            setImmediate(() => {
-                try { slots.set(ID.TILE, key, covers.scene(e, TL)); } catch (err) { log.error('tile scene', err); }
-                tileBusy = false;
-            });
-            return slots.has(ID.TILE);
-        }
-        if (ctx.widget) {
-            ctx.widget.loop(1, async (inst) => {
-                const m = media.state();
-                const cells = tile.cells(m, inst.big);
-                const sent = cellsSent[inst.spawnId] || (cellsSent[inst.spawnId] = {});
-                Object.keys(cells).forEach((k) => {
-                    const v = JSON.stringify(cells[k][0]);
-                    if (sent[k] === v) return;
-                    sent[k] = v;
-                    ctx.widget.set(inst.spawnId, k, cells[k][0], cells[k][1]);
-                });
-                if (!inst.big) return null;
-                const now = Date.now();
-                if (!inst.visible && tileDrawn[inst.spawnId] && now - tileDrawn[inst.spawnId] < HIDDEN_TILE_MS) return null;
-                tileDrawn[inst.spawnId] = now;
-                const ready = tileScene(m);
-                if (!tileRec) { tileRec = new Recorder(TL.w, TL.h); tileCv = new Canvas(TL.w, TL.h); }
-                tileRec.reset();
-                tile.draw(tileRec, TL, stepped(m), ready ? ID.TILE : 0);
-                play(tileRec.words(), tileCv);
-                return tileCv;
-            });
-            ctx.widget.onChange((why) => log.info('widget ' + why));
-        }
 
         /* ---------- full-screen page ---------- */
         const idleWanted = () => settings.get('idle') !== false;
@@ -422,6 +383,7 @@ mgu.run({
         if (ui.onFocus) ui.onFocus(() => sync());
 
         let sr = null, shownKey = null, sceneBusy = false;
+        let cur = 0, prevHeld = false;                   // PAIRS[cur]: the shown cover's ids; the other set: the previous one (while held)
         /*
          * The moving glow (setting "glow": off / calm / lively; glow.js): only on the renderer's full screen in its own
          * dialect with see-through pixmaps (the cover goes over the glow again as a front, cover.js). Its frame rate:
@@ -441,6 +403,7 @@ mgu.run({
             g.prependListener('tick', (n, ms) => meter.tick(n, ms));      // (before the kit draws the frame for it)
         }
         let pal = null, prevPal = null, palId = null;     // the shown cover's colours, the previous one's (cross-fade)
+        let palShown = null;                             // the glow's colours in the last frame (mid-fade: the mix)
         let fpsSent = null;
         function glowFps(on) {
             const g = ctx.display && ctx.display.gpu;
@@ -511,31 +474,51 @@ mgu.run({
             const key = (e ? e.id : 'none') + '|' + LA.key + (withGlow ? '|glow' : '');
             if (key === shownKey || sceneBusy) return;
             sceneBusy = true;
-            setImmediate(() => {
+            const t0 = Date.now(), built0 = covers.built, keepBg = { keepBg: withGlow }, got = {};
+            // one picture a step, the page drawing on between them: on the car the four took ~1 s in one go, the glow
+            // standing still meanwhile. The old cover stays until all four are there, then the cross-fade starts.
+            const steps = [
+                () => { got.awake = covers.scene(e, LA, keepBg); },
+                () => { got.idle = covers.scene(e, LI, keepBg); },
+                // the fronts for the glow (cover.js front), only while it is on
+                () => { got.fa = withGlow ? covers.front(e, LA) : null; },
+                () => { got.fi = withGlow ? covers.front(e, LI) : null; covers.dropBgs(); },
+            ];
+            let i = 0;
+            const next = () => {
                 try {
-                    const t0 = Date.now();
-                    const awake = covers.scene(e, LA), idle = covers.scene(e, LI);
-                    // the fronts for the glow (cover.js front), only while it is on
-                    const fa = withGlow ? covers.front(e, LA) : null, fi = withGlow ? covers.front(e, LI) : null;
-                    const sameCover = shownKey && shownKey.split('|')[0] === key.split('|')[0];
-                    if (shownKey && !sameCover) {
-                        slots.copy(ID.AWAKE, ID.PREV_AWAKE); slots.copy(ID.IDLE, ID.PREV_IDLE);
-                        slots.copy(ID.FRONT_AWAKE, ID.PREV_FRONT_AWAKE); slots.copy(ID.FRONT_IDLE, ID.PREV_FRONT_IDLE);
-                        prevPal = pal;
+                    while (i < steps.length) {
+                        const b0 = covers.built;
+                        steps[i++]();
+                        if (covers.built !== b0 && i < steps.length) { setImmediate(next); return; }
                     }
-                    slots.set(ID.AWAKE, key, awake);
-                    slots.set(ID.IDLE, key + '|idle', idle);
-                    slots.set(ID.FRONT_AWAKE, key + '|front', fa);
-                    slots.set(ID.FRONT_IDLE, key + '|front-idle', fi);
-                    if (e && palId !== e.id) { if (!e.pal) e.pal = glow.palette(e.sharp); pal = e.pal; palId = e.id; }
-                    if (!e) { pal = null; palId = null; }
-                    if (!sameCover) player.cover(e ? e.id : 'none', Date.now());
-                    if (withGlow && fa) log.info('glow fronts: ' + fa.w + 'x' + fa.h + ' + ' + (fi ? fi.w + 'x' + fi.h : '-') + ' in ' + (Date.now() - t0) + ' ms');
-                    shownKey = key;
-                } catch (err) { log.error('player scene', err); }
+                    commit();
+                } catch (err) { covers.dropBgs(); log.error('player scene', err); }
                 sceneBusy = false;
                 kick();
-            });
+            };
+            const commit = () => {
+                const built = covers.built - built0, ms = Date.now() - t0, fa = got.fa, fi = got.fi;
+                // what building left behind (~25 MB of pictures in between at a new cover) goes now, before the fade, not
+                // in bursts later: Node 8 frees big buffers late, and the app manager stops an app at ~200 MB
+                let gcMs = -1;
+                if (built && typeof global.gc === 'function') { const g0 = Date.now(); try { global.gc(); gcMs = Date.now() - g0; } catch (err) { gcMs = -1; } }
+                const sameCover = shownKey && shownKey.split('|')[0] === key.split('|')[0];
+                // the colours shown now are where the glow's fade starts (also when a cover comes in the middle of one)
+                if (shownKey && !sameCover) { cur = 1 - cur; prevPal = palShown || pal; }
+                const P0 = PAIRS[cur];
+                slots.set(P0.awake, key, got.awake);
+                slots.set(P0.idle, key + '|idle', got.idle);
+                slots.set(P0.fa, key + '|front', fa);
+                slots.set(P0.fi, key + '|front-idle', fi);
+                prevHeld = shownKey && !sameCover ? true : prevHeld;
+                if (e && palId !== e.id) { if (!e.pal) e.pal = glow.palette(e.sharp); pal = e.pal; palId = e.id; }
+                if (!e) { pal = null; palId = null; }
+                if (!sameCover) player.cover(e ? e.id : 'none', Date.now());
+                if (built) log.info('scenes: ' + built + ' built in ' + ms + ' ms' + (fa ? ' (glow fronts ' + fa.w + 'x' + fa.h + ' + ' + (fi ? fi.w + 'x' + fi.h : '-') + ')' : '') + (gcMs >= 0 ? ', gc ' + gcMs + ' ms' : ''));
+                shownKey = key;
+            };
+            setImmediate(next);
         }
         function renderPlayer() {
             const cv = ctx.canvas(W, H).clear('#000000');
@@ -558,21 +541,24 @@ mgu.run({
             meter.active(glowOn && !settingsOpen, String(settings.get('glowFps')) === '30' ? 1000 / 30 : 1000 / 60);
             playerScenes(m, LA, LI, now, glowOn);
             const st = player.step(now);
+            const C = PAIRS[cur], V = PAIRS[1 - cur];
+            if (prevHeld && !st.xfade && !sceneBusy) { prevHeld = false; [V.awake, V.idle, V.fa, V.fi].forEach((id) => slots.drop(id)); }
             const lit = !!(flash && now - flash.at < FLASH_MS);
             const hl = { focus: ringOn && grabbing ? BUTTONS[focusI] : null, pressed: lit ? flash.key : null, scrub: !!scrub };
             const ids = {
-                cur: { awake: slots.has(ID.AWAKE) ? ID.AWAKE : 0, idle: slots.has(ID.IDLE) ? ID.IDLE : 0 },
-                prev: st.xfade ? { awake: slots.has(ID.PREV_AWAKE) ? ID.PREV_AWAKE : 0, idle: slots.has(ID.PREV_IDLE) ? ID.PREV_IDLE : 0 } : null,
+                cur: { awake: slots.has(C.awake) ? C.awake : 0, idle: slots.has(C.idle) ? C.idle : 0 },
+                prev: st.xfade ? { awake: slots.has(V.awake) ? V.awake : 0, idle: slots.has(V.idle) ? V.idle : 0 } : null,
             };
             if (glowOn && pal && shownKey && shownKey.slice(-5) === '|glow') {
                 const fr = (id) => { const f = slots.get(id); return f ? { id, x: f.x, y: f.y, w: f.w, h: f.h } : null; };
                 ids.fronts = {
-                    cur: { awake: fr(ID.FRONT_AWAKE), idle: fr(ID.FRONT_IDLE) },
-                    prev: st.xfade ? { awake: fr(ID.PREV_FRONT_AWAKE), idle: fr(ID.PREV_FRONT_IDLE) } : null,
+                    cur: { awake: fr(C.fa), idle: fr(C.fi) },
+                    prev: st.xfade ? { awake: fr(V.fa), idle: fr(V.fi) } : null,
                 };
-                ids.glow = { pal: st.xfade && prevPal ? glow.mix(prevPal, pal, st.xfade.t) : pal, t: glowTime(now),
+                palShown = st.xfade && prevPal ? glow.mix(prevPal, pal, ease(st.xfade.t)) : pal;
+                ids.glow = { pal: palShown, t: glowTime(now),
                     mode: glowSetting(), night: settings.get('glowNight'), LI };
-            }
+            } else palShown = null;
             const model = st.animating || lit || scrub ? m : stepped(m);
             if (full) {
                 if (!sr || sr.w !== w || sr.h !== h) sr = new Recorder(w, h);
@@ -630,9 +616,7 @@ mgu.run({
                 + (ctx.display && ctx.display.gpuStats ? ', Renderer ' + ctx.display.gpuStats.fps + ' fps, ' + (ctx.display.gpuStats.avgUs / 1000).toFixed(1) + ' ms' : '')
                 + ', Sprache ' + lang.get() + (hmiRaw ? ' (HMI ' + hmiRaw + ')' : '')
                 : 'Software (PNG), ohne Ruhemodus') };
-        const diagSrc = { media, covers, info, players, probe: null, hmi: null, dir: ctx.dataDir || null, lastWrite: null };
-        // the home-tile layouts the car's HMI has (read-only, once per HmiMain3D, 60 s after the start)
-        diagSrc.hmi = hmiJob({ dir: diagSrc.dir, log }).start();
+        const diagSrc = { media, covers, info, players, probe: null, dir: ctx.dataDir || null, lastWrite: null };
         let writing = false, diagSeenAt = 0;
         /*
          * The media probe (probe.js: the other media interfaces, per source, and the SOME/IP catalog; read-only) runs only

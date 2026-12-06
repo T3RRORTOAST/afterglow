@@ -1,8 +1,8 @@
 {
   "id": "gs_nowplaying",
   "title": "Now Playing",
-  "description": "Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a home-screen tile with cover and timeline, and a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
-  "version": "0.5.2",
+  "description": "Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
+  "version": "0.6.0",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -63,45 +63,6 @@
       "_optional": "the HMI display language (English or German), read only; without it: the language setting, else English",
       "_instances": "HMI_CID",
       "currentDisplayLanguage": "rs"
-    }
-  },
-  "startWidget": {
-    "comment": "Glas-Kachel. Das Bild geht in BackgroundImage1; die HMI skaliert es auf die große Kachel, schneidet seitlich etwa 9 % und oben/unten etwa 8 % ab und legt oben und unten einen eigenen dunklen Schatten darüber (Fotos G23, 2026-12-05). safe = [x, oben, unten]: der Inhalt bleibt außerhalb davon.",
-    "name": "Now Playing",
-    "layout": "LT_Table_OnlineApps_DriveRecorderWidget",
-    "image": "BackgroundImage1",
-    "scale": 2,
-    "size": [
-      384,
-      256
-    ],
-    "safe": [
-      0.13,
-      0.2,
-      0.19
-    ],
-    "unicodeText": true,
-    "cells": {
-      "Title": [
-        "",
-        "Text"
-      ],
-      "ErrorInfo": [
-        false,
-        "Bool"
-      ],
-      "background": [
-        true,
-        "Bool"
-      ],
-      "ProgressbarVisible": [
-        false,
-        "Bool"
-      ],
-      "TextRecordings": [
-        "",
-        "Text"
-      ]
     }
   },
   "screens": [
@@ -335,7 +296,7 @@
     }
   ],
   "hmiTexts": {
-    "comment": "Texts the HMI itself shows (its settings screen without the renderer, the bar button): English in every language table, German in de_DE (kit/tools/build.py). The drawn page and tile follow the HMI language at runtime (lang.js).",
+    "comment": "Texts the HMI itself shows (its settings screen without the renderer, the bar button): English in every language table, German in de_DE (kit/tools/build.py). The drawn page follows the HMI language at runtime (lang.js).",
     "de_DE": {
       "Diagnosis": "Diagnose",
       "Design": "Design",

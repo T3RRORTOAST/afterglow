@@ -10,13 +10,6 @@ test('fmtTime', () => {
     assert.strictEqual(f.fmtTime(-5), '');
     assert.strictEqual(f.fmtTime(NaN), '');
 });
-test('asciiFold', () => {
-    assert.strictEqual(f.asciiFold('Für Älteste ßüö'), 'Fuer Aelteste ssueoe');
-    assert.strictEqual(f.asciiFold('Beyoncé – Déjà vu…'), 'Beyonce - Deja vu...');
-    assert.strictEqual(f.asciiFold('„Hallo“  ‘x’'), '"Hallo" \'x\'');
-    assert.strictEqual(f.asciiFold('日本 abc'), 'abc');
-    assert.strictEqual(f.asciiFold(null), '');
-});
 test('fit', () => {
     const m = (s) => Array.from(s).length * 10;
     assert.strictEqual(f.fit(m, 'kurz', 100), 'kurz');

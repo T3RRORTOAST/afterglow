@@ -7,14 +7,14 @@ const IFACE = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
 const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
 const HMICTX = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
 
-test('app.json: Kennung, Bildschirme, Kachel', () => {
+test('app.json: Kennung, Bildschirme, keine Kachel', () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
     assert.strictEqual(spec.id, 'gs_nowplaying');
     assert.strictEqual(spec.loggingId, 'OAB2');
     assert.strictEqual(spec.screens[0].name, 'PLAYER');
     assert.strictEqual(spec.screens[0].chrome, false);
-    assert.strictEqual(spec.startWidget.layout, 'LT_Table_OnlineApps_DriveRecorderWidget');
-    assert.strictEqual(spec.startWidget.image, 'BackgroundImage1');
+    assert.ok(!spec.startWidget, 'the home-screen tile is gone (0.6.0)');
+    assert.strictEqual(spec.startType, 'autostart');
 });
 test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfaces; einzige Methoden: MediaPlayer-Tasten, Spulen und Stummschalten (Pause)', () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
