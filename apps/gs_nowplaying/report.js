@@ -154,7 +154,7 @@ function write(dir, src, fsMod, now) {
             resolve({ ok: false, bytes: 0, error: String(e && e.message || e), at: now });
             return;
         }
-        const txt = text(ps, 'Now Playing ' + src.info.version + ' · Diagnose · ' + stamp(now));
+        const txt = text(ps, 'Afterglow ' + src.info.version + ' · Diagnose · ' + stamp(now));
         const put = (name, data, next) => {
             const f = path.join(dir, name), tmp = f + '.tmp';
             fs.writeFile(tmp, data, (e) => {

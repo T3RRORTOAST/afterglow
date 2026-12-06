@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.6.4-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.6.5-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -364,6 +364,9 @@ This repo is a Store source (`mgu-repo.json` in the root, channel "Branch"). The
 and only downloads the app folder, `kit/tools/build.py` and the paths under `"shared"` (about 3 MB) for that; tests,
 emulator, renderer sources and previews stay on GitHub. The installed package only carries what the app loads
 (`"package"` in `app.json`, about 1.4 MB). `node test/run.js store_build` replays this.
+
+Until 0.6.4 the app was called *Now Playing*. Since 0.6.5 it is *Afterglow* in the Store and the app menu; the app id
+stays `gs_nowplaying`, so an installed copy simply updates.
 
 No BMW SDK in the repo: `oap-sdk/` is ignored; the head unit puts its donor app's SDK there.
 

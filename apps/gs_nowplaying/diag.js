@@ -29,7 +29,7 @@ function drawDiag(rec, w, h, rows, o) {
     const y0 = o.top || 0, footH = (o.foot ? 30 : 0) + (o.bottom || 0);
     rec.fillRect(0, y0, w, h - y0, BG);
     const pad = o.pad || Math.round(Math.max(20, Math.min(56, w * 0.035)));
-    rec.text(o.title || 'Now Playing · Diagnose', pad, y0 + 56, 30, '#ffffff', { font: 'np_bold', literal: true });
+    rec.text(o.title || 'Afterglow · Diagnose', pad, y0 + 56, 30, '#ffffff', { font: 'np_bold', literal: true });
     if (o.foot) rec.text(String(o.foot), w - pad, h - 10 - (o.bottom || 0), 18, LABEL, { font: 'np_label', literal: true, align: 'right' });
     if (!rows.length) return;
 

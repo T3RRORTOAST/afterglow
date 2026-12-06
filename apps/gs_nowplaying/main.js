@@ -639,7 +639,7 @@ mgu.run({
             const ps = report.pages(diagSrc, now);
             diagPage = Math.max(0, Math.min(ps.length - 1, diagPage));
             const o = { index: diagPage, count: ps.length, actions, focus: ringOn && grabbing ? DIAG_KEYS[diagFocus] : null,
-                foot: 'Now Playing ' + info.version + ' · Seite ' + (diagPage + 1) + '/' + ps.length + ' · ' + report.stamp(now) };
+                foot: 'Afterglow ' + info.version + ' · Seite ' + (diagPage + 1) + '/' + ps.length + ' · ' + report.stamp(now) };
             if (full) {
                 if (!sr || sr.w !== w || sr.h !== h) sr = new Recorder(w, h);
                 sr.reset();

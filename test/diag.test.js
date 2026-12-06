@@ -19,7 +19,7 @@ test('diag: Überschrift, literal, Zeilenhöhe und Schriftgröße', () => {
     const orig = rec.text.bind(rec);
     rec.text = function (str, x, y, size, c, opts) { calls.push({ str: String(str), y, size, opts: opts || {} }); return orig(str, x, y, size, c, opts); };
     drawDiag(rec, 1200, 600, rows);
-    assert.strictEqual(calls[0].str, 'Now Playing · Diagnose');
+    assert.strictEqual(calls[0].str, 'Afterglow · Diagnose');
     assert.strictEqual(calls[0].opts.font, 'np_bold');
     calls.forEach((c) => assert.strictEqual(c.opts.literal, true, c.str));
     const rowH = Math.min(44, (600 - 90) / rows.length);

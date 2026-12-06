@@ -65,7 +65,7 @@ test('diag: Seite unter der Reiterleiste, Fußzeile rechts unten', () => {
     const ps = report.pages(src());
     G.frame(rec, themes.theme(), ps.map((p) => p.name), 2, []);
     assert.strictEqual(rec.tabRects.length, 4);
-    drawDiag(rec, 1600, 520, ps[0].rows, { top: G.TOP, title: 'Diagnose · Quelle', foot: 'Now Playing 9.9.9 · Seite 1/4' });
+    drawDiag(rec, 1600, 520, ps[0].rows, { top: G.TOP, title: 'Diagnose · Quelle', foot: 'Afterglow 9.9.9 · Seite 1/4' });
     const title = calls.filter((c) => c.str === 'Diagnose · Quelle')[0], foot = calls.filter((c) => /Seite 1\/4/.test(c.str))[0];
     assert.strictEqual(title.y, G.TOP + 56);
     assert.strictEqual(foot.opts.align, 'right'); assert.ok(foot.y > 500);
