@@ -64,6 +64,7 @@ const HMI = {
     // "Settings" 370 px wide)
     btn: { x: 132, pad: 180, size: 40, k: 1.465 },
     left: 84,                                   // the HMI's back arrow column (x 0..84): kept see-through
+    backTop: 96,                                // below the HMI's header strip (home): the back arrow's part of that column
     barTop: 596,                                // top of the HMI's own button bar (its 2 px edge line; body from 600)
     colEnd: 530,                                // the back arrow column shows the HMI down to here (home, back arrow)
     headBg: '#000000',                          // the HMI's title / status strip
@@ -440,7 +441,9 @@ class Display {
             // the header's tabs (Settings among them) work over a sheet too
             const tab = !bar && (this.tabs || []).find(inside);
             const tgt = !bar && !tab && !this.sheet ? (this.pageTargets || []).find(inside) : null;
-            const key = bar ? 'bar:' + bar.id : tab ? 'tab:' + tab.i : tgt ? 'tgt:' + tgt.key : this.sheet ? 'sheet:' + (this.sheetTargets || []).findIndex(inside) : null;
+            // over a sheet the HMI's back arrow column is the app's (_claimTabs): back in the sheet (now-playing patch)
+            const backCol = !!this.sheet && sx < HMI.left - pl.x && sy >= HMI.backTop;
+            const key = backCol ? 'sheet:back' : bar ? 'bar:' + bar.id : tab ? 'tab:' + tab.i : tgt ? 'tgt:' + tgt.key : this.sheet ? 'sheet:' + (this.sheetTargets || []).findIndex(inside) : null;
             if (phase === 3 && this.dragging && !this.sheet) { this.dragging = false; this.ownDown = null; return; }
             if (phase === 3 && !this.dragging && key && key === this.ownDown && (tab || tgt)) {
                 this.ownDown = null;
@@ -469,6 +472,7 @@ class Display {
                 if (this.dragging) { this.dragging = false; if (this.sheet && this.sheet.release) this.sheet.release(); return; }
                 if (bar && was === key) { this._click(bar.id); return; }
                 if (this.sheet) {
+                    if (key === 'sheet:back') { if (was === key) this._sheetResult(() => this.sheet.back()); return; }
                     const i = (this.sheetTargets || []).findIndex(inside);
                     if (i >= 0 && was === key) this._sheetResult(() => this.sheetTargets[i].act());
                     return;
@@ -498,7 +502,10 @@ class Display {
         if (this.own()) {
             // header (tabs), page and the slim bar: the back column and the status corner stay the HMI's
             // (no header - "chrome": false - no empty rect for it)
-            this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: pl.h - this.headH() }]
+            // a sheet open: the HMI's back arrow column too, below its header strip (home stays the HMI's) - a tap
+            // there goes back in the sheet instead of leaving the app (now-playing patch)
+            const back = this.sheet ? [{ x: 0, y: HMI.backTop, w: hx, h: pl.h - HMI.backTop }] : [];
+            this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: pl.h - this.headH() }].concat(back)
                 .filter((q) => q.w > 0 && q.h > 0).map(logical));
             return;
         }

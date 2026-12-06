@@ -54,6 +54,8 @@ const FLASH_MS = 150;                            // a pressed button lights up t
 const LONG_MS = 1000;                            // a press held this long opens the diagnosis
 // the settings sheet's colours: calm, as the page (the kit's theme is the M red; the sections and texts in app.json)
 const SHEET_THEME = { bg: '#0b0c10', text: '#eceef2', dim: '#8a8f99', sel: '#4c7fd6', accent: '#4c7fd6' };
+const HMI_HEAD_PX = 100;                         // the HMI's header strip over the full screen, screen px (with a margin)
+const SHEET_W = 1280;                            // the settings list's column (page px), centred: not across the whole wide screen
 const SETTINGS_TRIES = 10, SETTINGS_RETRY_MS = 150; // the settings sheet: tried again this often while the renderer isn't ready
 const BUTTONS = ['prev', 'play', 'next'];        // the controller's ring, left to right
 const MEM_SAMPLE_MS = 5000;                       // the highest RSS: sampled this often
@@ -302,10 +304,19 @@ mgu.run({
          * for 1.5 s; the HMI's screen never. Why the sheet could not open is logged.
          */
         let settingsRetry = null;
+        /**
+         * The sheet's head (title, Fertig) in page px: below the HMI's own header strip (home, app name, status
+         * icons), which lies over the full-screen surface. 0.6.3 drew it under that strip: no Fertig to be seen.
+         */
+        function sheetTop() {
+            const pl = ctx.display && ctx.display.place;
+            if (!pl || !pl.full || !(pl.scale > 0)) return 46;
+            return Math.max(46, Math.ceil((HMI_HEAD_PX - pl.oy) / pl.scale) - 8);
+        }
         function openSettings(tries) {
             if (settingsOpen) return;
             clearTimeout(settingsRetry); settingsRetry = null;
-            const sh = listSheet(settings, lang.t('Settings'), { version: spec.version, heading: true, theme: SHEET_THEME,
+            const sh = listSheet(settings, lang.t('Settings'), { version: spec.version, heading: true, theme: SHEET_THEME, top: sheetTop, width: SHEET_W,
                 words: { Done: lang.t('Done'), Back: lang.t('Back'), Version: lang.t('Version') },
                 fonts: { text: 'np_label', bold: 'np_bold' } });     // (the kit's own fonts have no umlauts)
             sh.onClose = () => { settingsOpen = false; player.input(Date.now()); log.info('settings: closed'); kick(); };

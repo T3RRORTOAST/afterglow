@@ -313,6 +313,14 @@ test('Einstellungsblatt: Abschnitte über der ersten angebotenen Zeile, Version 
     R.text = function (x) { said.push(String(x)); return t0.apply(null, arguments); };
     for (let i = 0; i < 40; i++) { R.reset(); said.length = 0; sh.scroll(400); sh.draw(R, { bg: '#000', text: '#fff', dim: '#888', accent: '#e1001a', sel: '#e1001a' }); }
     assert.ok(said.indexOf('Settings') >= 0 && said.indexOf('Version 9.9.9') >= 0, said.join('|'));
+    // opts.top / opts.width: the head below the HMI's header strip, the list in a centred column
+    const sh2 = listSheet(settings, 'Settings', { version: '9.9.9', heading: true, top: () => 110, width: 1280, words: { Version: 'Version' } });
+    const R2 = new Recorder(1600, 520); const at2 = {}; const t2 = R2.text.bind(R2);
+    R2.text = function (x, px, py) { at2[String(x)] = [px, py]; return t2.apply(null, arguments); };
+    const tg = sh2.draw(R2, { bg: '#000', text: '#fff', dim: '#888', accent: '#e1001a', sel: '#e1001a' });
+    assert.deepStrictEqual(at2.Settings, [164, 150], 'title at the column, below the header');
+    assert.ok(tg[0].y >= 110 && tg[0].x + tg[0].w <= 160 + 1280 + 10, 'Done in the column: ' + JSON.stringify(tg[0]));
+    assert.ok(tg.slice(1).every((q) => q.x === 160 && q.w === 1280 && q.y >= 184));
     // a value list: no sections, its setting's name as the title
     sh.focus = 0; sh.choose();
     assert.ok(sh.rows().every((r) => !r.section));

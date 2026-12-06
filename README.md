@@ -134,8 +134,9 @@ How it is drawn, so it stays cheap:
 There is no visible button for them on the page, so nothing gets in the way. There are two invisible areas:
 
 - **Tap the top-left corner** or **push the controller up**: settings. The list lies over the player in calm
-  colours, in four sections; turn and press the controller or tap. A value list goes back with "Back" (or the
-  controller pushed left), the settings back to the player with "Done" (or the controller pushed left).
+  colours, in four sections, in a centred column; turn and press the controller or tap. A value list goes back with
+  "Back", the settings back to the player with "Done" (top right, below the HMI's header strip). The controller
+  pushed left and the HMI's back arrow on the left do the same while the list is open.
 - **Tap the top-right corner** or **hold the controller pressed for 1 s**: diagnosis.
 
 | Section | Setting | Values (default in bold) |
@@ -154,7 +155,11 @@ The app version stands under the list. With the renderer the settings always ope
 (0.6.3): 0.6.2 opened the HMI's own settings screen over it once, with the app name and that screen's title over each
 other and a back arrow to the app list. A press on the player shows it is in front, so an HMI report that says
 otherwise (covered by a popup, its settings screen shown) is set right; a renderer not ready yet is tried again for
-1.5 s; why the list could not open is logged (`settings: ...`). Only without the GPU renderer does the app open the
+1.5 s; why the list could not open is logged (`settings: ...`). The HMI's own header strip (home, app name, status
+icons) lies over the full-screen surface: 0.6.3 drew the list's head under it, so "Done" could not be seen and the
+HMI's back arrow left the app. Since 0.6.4 the head starts below that strip, the back arrow column is the app's while
+the list is open (a tap there: back), and the player screen has no HMI title of its own (`"title": ""`), which the HMI
+drew in orange behind the app name. Only without the GPU renderer does the app open the
 HMI's settings list, without a title of its own (`"settingsTitle": ""`).
 
 ## Sources and control

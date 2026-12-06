@@ -71,7 +71,7 @@ function withFonts(r, fonts) {
  * A scrolling list of rows: rows = [{ label, value, kind: 'toggle'|'more'|'radio', on }].
  * Draws them from y0, keeps row `focus` in view (smooth), returns the rows' rects.
  */
-function list(r, t, key, rows, focus, y0, controller, foot) {
+function list(r, t, key, rows, focus, y0, controller, foot, col) {
     // (r.extra: the page reaches lower on screen, display.js)
     const S = t.sel || t.accent, bottom = BOTTOM + (r.extra || 0), H = bottom - y0;
     // a row with "section" has its caption above it (now-playing patch); foot: a dim line under the last row
@@ -97,9 +97,9 @@ function list(r, t, key, rows, focus, y0, controller, foot) {
     r.clip(0, y0, W, H);
     rows.forEach((row, i) => {
         const y = y0 + at[i] - sy;
-        if (row.section && y - HEAD_H < bottom && y > y0) r.text(fit(r, row.section, 22, W - 160, 'bold'), 40 + 28, y - 16, 22, t.dim, { font: 'bold', spacing: 1.5 });
+        if (row.section && y - HEAD_H < bottom && y > y0) r.text(fit(r, row.section, 22, W - 160, 'bold'), (col ? col.x : 40) + 28, y - 16, 22, t.dim, { font: 'bold' });
         if (y + ROW_H < y0 || y > bottom) return;
-        const x = 40, w = W - 80, on = i === focus && controller;
+        const x = col ? col.x : 40, w = col ? col.w : W - 80, on = i === focus && controller;
         r.roundRect(x, y, w, ROW_H, 14, on ? withAlpha(S, 0.22) : withAlpha('#ffffff', 0.05));
         if (on) r.strokeRoundRect(x, y, w, ROW_H, 14, 2, S);
         const cy = y + ROW_H / 2;
@@ -114,12 +114,12 @@ function list(r, t, key, rows, focus, y0, controller, foot) {
         r.text(fit(r, row.label, 28, right - vw - 40 - (x + 28)), x + 28, cy + 10, 28, t.text);
         rects.push({ i, x, y: Math.max(y, y0), w, h: Math.min(y + ROW_H, bottom) - Math.max(y, y0) });
     });
-    if (foot) r.text(foot, W / 2, y0 + total - sy - 14, 20, t.dim, { align: 'center' });
+    if (foot) r.text(foot, col ? col.x + col.w / 2 : W / 2, y0 + total - sy - 14, 20, t.dim, { align: 'center' });
     r.noclip();
     if (total > H) {
         // scroll position
         const bh = Math.max(40, H * H / total), by = y0 + (H - bh) * (sy / (total - H));
-        r.roundRect(W - 22, by, 6, bh, 3, withAlpha('#ffffff', 0.3));
+        r.roundRect(col ? Math.min(W - 22, col.x + col.w + 14) : W - 22, by, 6, bh, 3, withAlpha('#ffffff', 0.3));
     }
     return rects;
 }
@@ -187,17 +187,22 @@ function listSheet(settings, title, opts) {
             // the header's tab names the sheet; a value list names its setting here
             // (opts.heading, now-playing patch: the sheet's own title here too, the version then under the list)
             const heading = opts && opts.heading;
-            if (this.open || this.group) r.text(this.open ? this.open.label : this.group, 44, TOP + 40, 32, t.text, { font: 'bold' });
-            else if (heading) r.text(this.title, 44, TOP + 40, 32, t.text, { font: 'bold' });
-            else if (version) r.text('Version ' + version, 44, TOP + 38, 24, t.dim);
+            // opts.top: where the sheet's head goes (page px; e.g. below the HMI's own header strip, which lies over a
+            // full-screen surface), opts.width: the list's column, centred (now-playing patch); else as before
+            const T = opts && typeof opts.top === 'function' ? opts.top() : opts && opts.top != null ? opts.top : TOP;
+            const cw = opts && opts.width ? Math.min(W - 80, opts.width) : W - 80, cx = (W - cw) / 2;
+            const col = opts && opts.width ? { x: cx, w: cw } : null;
+            if (this.open || this.group) r.text(this.open ? this.open.label : this.group, cx + 4, T + 40, 32, t.text, { font: 'bold' });
+            else if (heading) r.text(this.title, cx + 4, T + 40, 32, t.text, { font: 'bold' });
+            else if (version) r.text('Version ' + version, cx + 4, T + 38, 24, t.dim);
             const targets = [];
             // Back (a value list) / Done (the settings): top right
-            const bw = 150, bx = W - 40 - bw, by = TOP + 8;
+            const bw = 150, bx = cx + cw - bw, by = T + 8;
             // (the controller reaches it turning up from the first row: place -1)
             pill(r, t, bx, by, bw, 46, word(this.open || this.group ? 'Back' : 'Done'), this.controller && (this.open ? this.sub : this.focus) === -1);
             targets.push({ x: bx - 10, y: by - 6, w: bw + 20, h: 58, act: () => this.back() });
             const foot = heading && version && !this.open && !this.group ? word('Version') + ' ' + version : null;
-            const rects = list(r, t, this.key(), rows, this.open ? this.sub : this.focus, TOP + 74, this.controller, foot);
+            const rects = list(r, t, this.key(), rows, this.open ? this.sub : this.focus, T + 74, this.controller, foot, col);
             rects.forEach((q) => targets.push(Object.assign(q, { act: () => { if (this.open) this.sub = q.i; else this.focus = q.i; return this.choose(); } })));
             return targets;
         },

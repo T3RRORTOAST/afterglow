@@ -341,5 +341,26 @@ test('display: Kit führt den Bildschirm - Ansprüche ohne leere Kopfzeile, Cont
         await wait(10);
         assert.deepStrictEqual(ran, ['play']);
         assert.deepStrictEqual(taps, [[401, 300]]);
+        // a sheet over the page: the HMI's back arrow column (below its header) is the app's, a tap there goes back
+        // in the sheet instead of leaving the app (now-playing patch)
+        let backs = 0;
+        d.sheet = { draw: () => [], back: () => { backs++; return null; } };
+        claims.length = 0;
+        d._claimTabs(null, null);
+        const pl = d.place, scr = (q) => ({ x: q.x * pl.scale + pl.ox, y: q.y * pl.scale + pl.oy, w: q.w * pl.scale, h: q.h * pl.scale });
+        const col = claims[0].map(scr).find((q) => Math.round(q.x) === 0);
+        assert.ok(col && col.y >= 90 && col.w <= 84.5, 'back column claimed below the header: ' + JSON.stringify(claims[0].map(scr)));
+        const lx = (40 - pl.ox) / pl.scale, ly = (300 - pl.oy) / pl.scale;
+        d._touch(1, lx, ly); d._touch(3, lx, ly);
+        await wait(10);
+        assert.strictEqual(backs, 1);
+        const hy = (40 - pl.oy) / pl.scale;                // home (in the header strip) stays the HMI's
+        d._touch(1, lx, hy); d._touch(3, lx, hy);
+        await wait(10);
+        assert.strictEqual(backs, 1);
+        d.sheet = null;
+        claims.length = 0;
+        d._claimTabs(null, null);
+        assert.ok(!claims[0].map(scr).some((q) => Math.round(q.x) === 0), 'without a sheet the column is the HMI\'s');
     } finally { d.gpu.close(); clearInterval(d.keepTimer); }
 });
