@@ -6,7 +6,26 @@
  * slow ARM CPU. Functions that produce smooth gradients at the target size (bilinear scaling, tone,
  * vignette, bottom shade, shadow) round with a 4x4 ordered dither, so large dark gradients show no bands.
  * Alpha is always 255; nothing here reads it.
+ *
+ * The in-place operations that work pixel by pixel take an optional row range [y0, y1) (default: all rows), so a
+ * scene can be built in bands (cover.js): every band gives exactly the bytes the whole-image call gives there.
  */
+
+/** [y0, y1) clamped to 0..h; undefined = all rows */
+function rows(h, y0, y1) {
+    const a = y0 === undefined ? 0 : Math.max(0, y0 | 0), b = y1 === undefined ? h : Math.min(h, y1 | 0);
+    return [a, b];
+}
+
+/** a one-entry memo: the tables a banded scene asks for again band after band are made once */
+function memo1(make) {
+    let key = null, val = null;
+    return function () {
+        const k = Array.prototype.join.call(arguments, ',');
+        if (k !== key) { val = make.apply(null, arguments); key = k; }
+        return val;
+    };
+}
 
 /* 4x4 Bayer matrix as rounding offsets for a >>16 shift: (b + 0.5) / 16 * 65536 */
 const BAYER = new Int32Array([0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((b) => b * 4096 + 2048));
@@ -76,24 +95,34 @@ function axis(sn, dn) {
 }
 
 function bilinear(src, w, h) {
-    const out = new Uint8Array(w * h * 4), s = src.data, sw = src.w * 4;
+    const out = { w: w, h: h, data: new Uint8Array(w * h * 4) };
+    bilinearRows(bilinearPlan(src, w, h), out, 0, h);
+    return out;
+}
+
+function bilinearPlan(src, w, h) {
     const ax = axis(src.w, w), ay = axis(src.h, h);
+    for (let x = 0; x < w; x++) { ax.i0[x] *= 4; ax.i1[x] *= 4; }
+    return { src: src, w: w, h: h, ax: ax, ay: ay };
+}
+
+/** rows [ya, yb) of the bilinear scaling planned in pl into out (w x h) */
+function bilinearRows(pl, out, ya, yb) {
+    const s = pl.src.data, sw = pl.src.w * 4, w = pl.w, ax = pl.ax, ay = pl.ay, d = out.data;
     const x0 = ax.i0, x1 = ax.i1, fx = ax.f;
-    for (let x = 0; x < w; x++) { x0[x] *= 4; x1[x] *= 4; }
-    let o = 0;
-    for (let y = 0; y < h; y++) {
+    let o = ya * w * 4;
+    for (let y = ya; y < yb; y++) {
         const r0 = ay.i0[y] * sw, r1 = ay.i1[y] * sw, fy = ay.f[y], gy = 256 - fy, brow = (y & 3) * 4;
         for (let x = 0; x < w; x++, o += 4) {
-            const a = r0 + x0[x], b = r0 + x1[x], c = r1 + x0[x], d = r1 + x1[x];
+            const a = r0 + x0[x], b = r0 + x1[x], c = r1 + x0[x], dd = r1 + x1[x];
             const wx = fx[x], gx = 256 - wx;
             const w00 = gx * gy, w10 = wx * gy, w01 = gx * fy, w11 = wx * fy, dth = BAYER[brow + (x & 3)];
-            out[o] = (s[a] * w00 + s[b] * w10 + s[c] * w01 + s[d] * w11 + dth) >> 16;
-            out[o + 1] = (s[a + 1] * w00 + s[b + 1] * w10 + s[c + 1] * w01 + s[d + 1] * w11 + dth) >> 16;
-            out[o + 2] = (s[a + 2] * w00 + s[b + 2] * w10 + s[c + 2] * w01 + s[d + 2] * w11 + dth) >> 16;
-            out[o + 3] = 255;
+            d[o] = (s[a] * w00 + s[b] * w10 + s[c] * w01 + s[dd] * w11 + dth) >> 16;
+            d[o + 1] = (s[a + 1] * w00 + s[b + 1] * w10 + s[c + 1] * w01 + s[dd + 1] * w11 + dth) >> 16;
+            d[o + 2] = (s[a + 2] * w00 + s[b + 2] * w10 + s[c + 2] * w01 + s[dd + 2] * w11 + dth) >> 16;
+            d[o + 3] = 255;
         }
     }
-    return { w: w, h: h, data: out };
 }
 
 /** Scale to exactly w x h: halve while at least twice as large, then bilinear. Returns a new image. */
@@ -151,12 +180,12 @@ function blur(src, radius, passes) {
  * Brightness and saturation in place (1 = unchanged). sat mixes each channel with the luma, bright scales.
  * dither: round with the ordered dither (for images shown at this size), otherwise round to nearest.
  */
-function tone(src, bright, sat, dither) {
-    const d = src.data, w = src.w, n = d.length;
+function tone(src, bright, sat, dither, y0, y1) {
+    const d = src.data, w = src.w, R = rows(src.h, y0, y1), n = R[1] * w * 4;
     const S = Math.round(sat * 256), B = Math.round(bright * 256), K = 256 - S;
     if (S === 256 && B === 256) return src;
-    let x = 0, y = 0;
-    for (let i = 0; i < n; i += 4) {
+    let x = 0, y = R[0];
+    for (let i = R[0] * w * 4; i < n; i += 4) {
         const r = d[i], g = d[i + 1], b = d[i + 2];
         const Y = (r * 77 + g * 150 + b * 29) >> 8, base = Y * K;
         const off = dither ? BAYER[((y & 3) << 2) | (x & 3)] : ROUND;
@@ -177,21 +206,38 @@ function cropSquare(src) {
 
 /** Scale so that w x h is covered, cut the middle out. Returns a new image of exactly w x h. */
 function fillCover(src, w, h) {
+    const pl = fillCoverPlan(src, w, h), out = { w: pl.w, h: pl.h, data: new Uint8Array(pl.w * pl.h * 4) };
+    fillCoverRows(pl, out, 0, pl.h);
+    return out;
+}
+
+/** fillCover in two parts: the plan (the crop and any halving), then rows [ya, yb) into out (w x h) */
+function fillCoverPlan(src, w, h) {
     w = Math.max(1, w | 0); h = Math.max(1, h | 0);
     // largest centred source region with the target aspect ratio
     let cw = src.w, ch = Math.round(src.w * h / w);
     if (ch > src.h) { ch = src.h; cw = Math.round(src.h * w / h); }
     cw = Math.max(1, Math.min(src.w, cw)); ch = Math.max(1, Math.min(src.h, ch));
     const part = cw === src.w && ch === src.h ? src : crop(src, (src.w - cw) >> 1, (src.h - ch) >> 1, cw, ch);
-    return resize(part, w, h);
+    // as resize(): halve while at least twice as large, then bilinear (or the rows as they are)
+    let cur = part;
+    while (cur.w >= 2 * w || cur.h >= 2 * h) cur = halve(cur, cur.w >= 2 * w, cur.h >= 2 * h);
+    return cur.w === w && cur.h === h ? { w: w, h: h, same: cur } : Object.assign(bilinearPlan(cur, w, h), { same: null });
 }
 
+function fillCoverRows(pl, out, ya, yb) {
+    if (pl.same) { const r = pl.w * 4; out.data.set(pl.same.data.subarray(ya * r, yb * r), ya * r); return; }
+    bilinearRows(pl, out, ya, yb);
+}
+
+/** rows [ya, yb) of src into dst (same size) */
+function copyRows(src, dst, ya, yb) { const r = src.w * 4; dst.data.set(src.data.subarray(ya * r, yb * r), ya * r); }
+
 /** Darken towards the edge: radial (elliptic, corners = 1) with a smooth ramp from 35 % to the corners. */
-function vignette(dst, amount) {
-    if (!(amount > 0)) return dst;
-    const w = dst.w, h = dst.h, d = dst.data, hw = w / 2, hh = h / 2;
+const VIG_T = 1024;
+const vignetteTables = memo1((amount, w) => {
     // factor table over normalised squared distance q = d^2 in [0,1], 1024 steps, 16-bit fixed point
-    const T = 1024, tab = new Int32Array(T + 1);
+    const T = VIG_T, tab = new Int32Array(T + 1), hw = w / 2;
     for (let i = 0; i <= T; i++) {
         let t = (Math.sqrt(i / T) - 0.35) / 0.65;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -199,8 +245,15 @@ function vignette(dst, amount) {
     }
     const qx = new Float64Array(w);
     for (let x = 0; x < w; x++) { const v = (x + 0.5 - hw) / hw; qx[x] = v * v * 0.5 * T; }
-    let o = 0;
-    for (let y = 0; y < h; y++) {
+    return { tab: tab, qx: qx };
+});
+
+function vignette(dst, amount, y0, y1) {
+    if (!(amount > 0)) return dst;
+    const w = dst.w, h = dst.h, d = dst.data, hh = h / 2, T = VIG_T, R = rows(h, y0, y1);
+    const vt = vignetteTables(amount, w), tab = vt.tab, qx = vt.qx;
+    let o = R[0] * w * 4;
+    for (let y = R[0]; y < R[1]; y++) {
         const v = (y + 0.5 - hh) / hh, qy = v * v * 0.5 * T, brow = (y & 3) * 4;
         for (let x = 0; x < w; x++, o += 4) {
             let q = (qx[x] + qy) | 0;
@@ -213,10 +266,10 @@ function vignette(dst, amount) {
 }
 
 /** Linear darkening from 40 % height (factor 1) to the bottom (factor 1 - amount). */
-function bottomShade(dst, amount) {
+function bottomShade(dst, amount, ya, yb) {
     if (!(amount > 0)) return dst;
-    const w = dst.w, h = dst.h, d = dst.data, y0 = Math.floor(h * 0.4), span = h - h * 0.4;
-    for (let y = y0; y < h; y++) {
+    const w = dst.w, h = dst.h, d = dst.data, R = rows(h, ya, yb), y0 = Math.max(R[0], Math.floor(h * 0.4)), span = h - h * 0.4;
+    for (let y = y0; y < R[1]; y++) {
         let t = (y + 0.5 - h * 0.4) / span;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const f = Math.round((1 - amount * t) * 65536), brow = (y & 3) * 4;
@@ -253,16 +306,18 @@ function profile(n, a, b, sigma) {
  * darkening dst by up to `alpha`. The blurred square is separable, so this costs two 1-D profiles; r only
  * matters for tiny blurs and is approximated by the soft product.
  */
-function shadow(dst, x, y, size, r, blur, alpha) {
+const profileX = memo1(profile), profileY = memo1(profile);
+
+function shadow(dst, x, y, size, r, blur, alpha, y0, y1) {
     if (!(alpha > 0) || !(size > 0)) return dst;
-    const w = dst.w, h = dst.h, d = dst.data;
+    const w = dst.w, h = dst.h, d = dst.data, R = rows(h, y0, y1);
     const sigma = Math.max(0.5, (blur || 0) / 2);
-    const px = profile(w, x, x + size, sigma), py = profile(h, y, y + size, sigma);
+    const px = profileX(w, x, x + size, sigma), py = profileY(h, y, y + size, sigma);
     const A = Math.round(Math.min(1, alpha) * 256);
     let xa = 0, xb = w;
     while (xa < w && px[xa] === 0) xa++;
     while (xb > xa && px[xb - 1] === 0) xb--;
-    for (let yy = 0; yy < h; yy++) {
+    for (let yy = R[0]; yy < R[1]; yy++) {
         const fy = py[yy];
         if (!fy) continue;
         const brow = (yy & 3) * 4;
@@ -292,12 +347,12 @@ function rrCoverage(px, py, x, y, w, h, r) {
  * Copy src into dst at (x, y) with rounded corners of radius r. Corner pixels are mixed with dst by their
  * coverage (anti-aliased); the result stays opaque. src is not scaled. Clipped at dst's borders.
  */
-function paste(dst, src, x, y, r) {
+function paste(dst, src, x, y, r, ya, yb) {
     x = Math.round(x); y = Math.round(y);
-    const sw = src.w, sh = src.h, dw = dst.w, dd = dst.data, sd = src.data;
+    const sw = src.w, sh = src.h, dw = dst.w, dd = dst.data, sd = src.data, R = rows(dst.h, ya, yb);
     r = Math.max(0, Math.min(r || 0, sw / 2, sh / 2));
     const rc = Math.ceil(r);
-    const x0 = Math.max(0, x), x1 = Math.min(dw, x + sw), y0 = Math.max(0, y), y1 = Math.min(dst.h, y + sh);
+    const x0 = Math.max(0, x), x1 = Math.min(dw, x + sw), y0 = Math.max(R[0], y), y1 = Math.min(R[1], y + sh);
     if (x0 >= x1 || y0 >= y1) return dst;
     for (let yy = y0; yy < y1; yy++) {
         const sy = yy - y, inCornerRow = sy < rc || sy >= sh - rc;
@@ -326,8 +381,15 @@ function paste(dst, src, x, y, r) {
 
 /** Vertical gradient from rgb c0 (top) to c1 (bottom), dithered. */
 function vgradient(w, h, c0, c1) {
-    const im = create(w, h), d = im.data;
-    for (let y = 0; y < h; y++) {
+    const im = create(w, h);
+    vgradientRows(im, c0, c1, 0, h);
+    return im;
+}
+
+/** rows [ya, yb) of vgradient into im (its size gives the gradient's) */
+function vgradientRows(im, c0, c1, ya, yb) {
+    const w = im.w, h = im.h, d = im.data, R = rows(h, ya, yb);
+    for (let y = R[0]; y < R[1]; y++) {
         const t = h > 1 ? y / (h - 1) : 0, brow = (y & 3) * 4;
         const r = Math.round((c0[0] + (c1[0] - c0[0]) * t) * 65536), g = Math.round((c0[1] + (c1[1] - c0[1]) * t) * 65536);
         const b = Math.round((c0[2] + (c1[2] - c0[2]) * t) * 65536);
@@ -337,7 +399,6 @@ function vgradient(w, h, c0, c1) {
             d[o] = (r + dth) >> 16; d[o + 1] = (g + dth) >> 16; d[o + 2] = (b + dth) >> 16;
         }
     }
-    return im;
 }
 
 /** Mean colour [r, g, b] of src (every 4th pixel of every 4th row: enough for a cover). */
@@ -354,17 +415,22 @@ function average(src) {
  * Horizontal fade into colour rgb, in place: left of x0 all rgb, from x0 to x1 the image comes in (smoothstep),
  * right of x1 untouched. x1 < x0 runs it the other way (rgb on the right).
  */
-function hfade(dst, x0, x1, rgb) {
-    const w = dst.w, h = dst.h, d = dst.data, span = x1 - x0;
-    if (!span) return dst;
-    const a = new Int32Array(w);                   // the image's share per column, 0..256
+const fadeColumns = memo1((w, x0, x1) => {
+    const a = new Int32Array(w), span = x1 - x0;   // the image's share per column, 0..256
     for (let x = 0; x < w; x++) {
         let t = (x + 0.5 - x0) / span;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         a[x] = Math.round(t * t * (3 - 2 * t) * 256);
     }
+    return a;
+});
+
+function hfade(dst, x0, x1, rgb, ya, yb) {
+    const w = dst.w, h = dst.h, d = dst.data, span = x1 - x0, Y = rows(h, ya, yb);
+    if (!span) return dst;
+    const a = fadeColumns(w, x0, x1);
     const R = rgb[0], G = rgb[1], B = rgb[2];
-    for (let y = 0; y < h; y++) {
+    for (let y = Y[0]; y < Y[1]; y++) {
         let o = y * w * 4;
         for (let x = 0; x < w; x++, o += 4) {
             const k = a[x];
@@ -380,9 +446,9 @@ function hfade(dst, x0, x1, rgb) {
  * A record in place: a black disc of radius r round (cx, cy) with fine grooves and a sheen, the label (an image,
  * pasted round) of radius lr in the middle and a spindle hole. Anti-aliased at the rim.
  */
-function disc(dst, cx, cy, r, label, lr) {
-    const w = dst.w, h = dst.h, d = dst.data;
-    const y0 = Math.max(0, Math.floor(cy - r - 1)), y1 = Math.min(h, Math.ceil(cy + r + 1));
+function disc(dst, cx, cy, r, label, lr, ya, yb) {
+    const w = dst.w, h = dst.h, d = dst.data, R = rows(h, ya, yb);
+    const y0 = Math.max(R[0], Math.floor(cy - r - 1)), y1 = Math.min(R[1], Math.ceil(cy + r + 1));
     const x0 = Math.max(0, Math.floor(cx - r - 1)), x1 = Math.min(w, Math.ceil(cx + r + 1));
     for (let y = y0; y < y1; y++) {
         for (let x = x0, o = (y * w + x0) * 4; x < x1; x++, o += 4) {
@@ -399,11 +465,11 @@ function disc(dst, cx, cy, r, label, lr) {
     }
     if (label && lr > 0) {
         const s = Math.round(lr * 2);
-        paste(dst, label.w === s && label.h === s ? label : resize(label, s, s), cx - lr, cy - lr, lr);
+        paste(dst, label.w === s && label.h === s ? label : resize(label, s, s), cx - lr, cy - lr, lr, R[0], R[1]);
         const hr = Math.max(2, lr * 0.08);
         for (let y = Math.floor(cy - hr - 1); y < cy + hr + 1; y++) {
             for (let x = Math.floor(cx - hr - 1); x < cx + hr + 1; x++) {
-                if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                if (x < 0 || y < R[0] || x >= w || y >= R[1]) continue;
                 const dx = x + 0.5 - cx, dy = y + 0.5 - cy, cov = hr - Math.sqrt(dx * dx + dy * dy) + 0.5;
                 if (cov <= 0) continue;
                 const o = (y * w + x) * 4, k = cov >= 1 ? 256 : Math.round(cov * 256), m = 256 - k;
@@ -416,5 +482,5 @@ function disc(dst, cx, cy, r, label, lr) {
 
 module.exports = {
     create, copy, crop, resize, blur, tone, cropSquare, fillCover, vignette, bottomShade, shadow, paste, rrCoverage,
-    vgradient, average, hfade, disc,
+    vgradient, vgradientRows, average, hfade, disc, fillCoverPlan, fillCoverRows, copyRows,
 };

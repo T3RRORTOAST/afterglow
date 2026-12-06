@@ -6,6 +6,9 @@
  * JPEG goes through the vendored jpeg-js decoder. Transparent pixels are mixed onto #101114, so the
  * result is always opaque (the renderer ignores per-pixel alpha).
  *
+ * decodeSteps(bytes) is the same as steps (a generator, slice.js runs it): a JPEG yields every few MCUs and rows, so
+ * a cover is decoded across several turns of the event loop; a PNG (rare for covers) is decoded in one step.
+ *
  * Errors are thrown as Error with .kind: 'format' (unknown or unsupported), 'corrupt', 'tooLarge' (> 16 MP).
  * Messages never contain image data.
  */
@@ -40,14 +43,26 @@ function decode(bytes) {
     throw fail('format', 'unknown image format');
 }
 
+function* decodeSteps(bytes) {
+    if (sniff(bytes) === 'jpeg') return yield* decodeJpegSteps(bytes);
+    return decode(bytes);
+}
+
 /* ---------- JPEG ---------- */
 
 let jpeg = null;
 function decodeJpeg(bytes) {
+    const it = decodeJpegSteps(bytes);
+    let r = it.next();
+    while (!r.done) r = it.next();
+    return r.value;
+}
+
+function* decodeJpegSteps(bytes) {
     if (!jpeg) jpeg = require('./jpeg_decoder')   // (top level: build.py packs sub-folders into .pack files);
     let r;
     try {
-        r = jpeg(bytes, JPEG_OPTS);
+        r = yield* jpeg.decodeSteps(bytes, JPEG_OPTS);
     } catch (e) {
         const m = String(e && e.message);
         if (/maxResolutionInMP|maxMemoryUsageInMB|allocate/.test(m)) throw fail('tooLarge', 'jpeg too large');
@@ -55,8 +70,8 @@ function decodeJpeg(bytes) {
         throw fail('corrupt', 'jpeg corrupt');
     }
     if (!r || !r.width || !r.height || !r.data || r.data.length < r.width * r.height * 4) throw fail('corrupt', 'jpeg corrupt');
+    // (alpha is 255 already: the decoder writes it with formatAsRGBA, for every colour mode it supports)
     const data = r.data instanceof Uint8Array ? r.data : new Uint8Array(r.data);
-    for (let i = 3, n = r.width * r.height * 4; i < n; i += 4) data[i] = 255;
     return { w: r.width, h: r.height, data: data };
 }
 
@@ -205,4 +220,4 @@ function toRgba(raw, w, h, ct, plte, trns) {
     return { w: w, h: h, data: out };
 }
 
-module.exports = { sniff, decode, MAX_PIXELS };
+module.exports = { sniff, decode, decodeSteps, MAX_PIXELS };

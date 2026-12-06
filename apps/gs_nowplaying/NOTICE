@@ -15,6 +15,11 @@ Changes:
 
 1. Line 1109: `var opts = {...defaultOpts, ...userOpts};` → `var opts = Object.assign({}, defaultOpts, userOpts);`
    The car runs Node 8.16; object spread is not used in the app.
+2. (now-playing 0.6.2) The decode as steps: `decodeSteps()` is a generator that yields every few MCUs, block rows
+   and pixel rows (`parseSteps`, `copyToImageDataSteps`; `decodeScan` and `buildComponentData` return resumable
+   steppers, `getData` / `copyToImageData` work on row ranges); `decode()` runs it to the end. The blocks of a
+   component are views of one buffer instead of one `Int32Array` each, made a few rows at a time. Same pixels
+   (tests compare them).
 
 ## Lizenztext jpeg-js (BSD-3-Clause)
 

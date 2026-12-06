@@ -322,3 +322,36 @@ test('probe: brief() enthält keine Titel, Interpreten, Alben oder Pfade (diagno
     assert.deepStrictEqual(t, { from: 'MediaPlayer/ExternalDeviceBtA', hasTitle: true, hasArtist: true, hasAlbum: true,
         durationMs: 200000, positionMs: 61000, cover: { bytes: null, type: 'jpeg' }, at: t.at });
 });
+
+test('probe: Katalog Schnittstelle für Schnittstelle - dasselbe wie am Stück, auch bei kniffligem JSON', () => {
+    const tricky = JSON.stringify({ instanceIDs: { [MP]: { ExternalDeviceBtA: 1, 'a"b': 2 } }, interfaces: {
+        [MP]: { fields: { currentItemMetadata: { getter: { id: 1 }, notifier: {} }, x: { type: 'Str"ing\\\\' } } },
+        'de.x.Strange': { methods: [[{ n: 'trackTitle', d: '}]{[' }]], v: [1, -2.5e3, true, null] },
+        'de.x.Dup': { a: 1 }, 'de.x.Other': { artistName: 'x' }, 'de.x.Dup ': { title: 1 },
+    } }, null, 1).replace('"de.x.Other"', '"de.x.Dup": { "albumName": 2 },\n "de.x.Other"');
+    const files = [fs.readFileSync(CAT, 'utf8'), tricky, '  ' + JSON.stringify({ [MP]: { fields: { title: {} } }, instanceIDs: {} }) + '\n',
+        JSON.stringify({ interfaces: [{ title: 1 }] }), '{"interfaces": {"a": {"title": 1}', 'not json', '[1,2]'];
+    files.forEach((t, i) => assert.deepStrictEqual(P.scanCatalogText(t, 'f'), P.scanCatalogWhole(t, 'f'), 'Fall ' + i));
+});
+
+test('probe: Zusammenfassung des Katalogs in der Datei, beim nächsten Start ohne den Katalog zu lesen', async () => {
+    const dir = fs.mkdtempSync(path.join(TMP, 'catcache-'));
+    const cat = path.join(dir, 'cat.json'), cache = path.join(dir, 'catalog-summary.json');
+    fs.writeFileSync(cat, fs.readFileSync(CAT));
+    const fresh = () => { delete require.cache[require.resolve('../apps/gs_nowplaying/probe')]; return require('../apps/gs_nowplaying/probe'); };
+    const fc = require('../apps/gs_nowplaying/report').catalogCache(dir);
+    assert.strictEqual(require('../apps/gs_nowplaying/report').catalogCache(null), null);
+    const a = await fresh().scanCatalog(cat, fc);
+    assert.ok(!a.error && a.total > 0);
+    for (let i = 0; i < 50 && !fs.existsSync(cache); i++) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(fs.existsSync(cache), 'Datei geschrieben');
+    // same size and time, other contents: from the file (the catalog is not read again)
+    const st = fs.statSync(cat), junk = Buffer.alloc(st.size, 32);
+    fs.writeFileSync(cat, junk); fs.utimesSync(cat, st.atime, st.mtime);
+    assert.deepStrictEqual(await fresh().scanCatalog(cat, fc), a);
+    // another time: read anew
+    fs.utimesSync(cat, st.atime, new Date(st.mtime.getTime() + 5000));
+    const b = await fresh().scanCatalog(cat, fc);
+    assert.ok(b.error && /JSON/.test(b.error), JSON.stringify(b));
+    fresh();
+});

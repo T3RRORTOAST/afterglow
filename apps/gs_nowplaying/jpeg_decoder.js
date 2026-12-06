@@ -24,6 +24,9 @@
 //   in PostScript Level 2, Technical Note #5116
 //   (partners.adobe.com/public/developer/en/ps/sdk/5116.DCT_Filter.pdf)
 
+// now-playing: work per step of the stepped decode (decodeSteps): MCUs of a scan, block rows of the IDCT, pixel rows
+var SCAN_MCUS = 48, IDCT_ROWS = 4, PIXEL_ROWS = 32, ALLOC_ROWS = 24;
+
 var JpegImage = (function jpegImage() {
   "use strict";
   var dctZigZag = new Int32Array([
@@ -294,20 +297,32 @@ var JpegImage = (function jpegImage() {
     if (!resetInterval) resetInterval = mcuExpected;
 
     var h, v;
+    // now-playing: resumable - step(budget) decodes about budget MCUs and returns whether the scan is done; where it
+    // stopped (mcu, n, an interval begun) stays in this closure. Same work and order as the loop it replaces.
+    var intervalOpen = false, scanDone = false;
+    function step(budget) {
+    if (scanDone) return true;
+    var stop = mcu + budget;
     while (mcu < mcuExpected) {
+      if (!intervalOpen) {
       // reset interval stuff
       for (i = 0; i < componentsLength; i++)
         components[i].pred = 0;
       eobrun = 0;
+      n = 0;
+      intervalOpen = true;
+      }
 
       if (componentsLength == 1) {
         component = components[0];
-        for (n = 0; n < resetInterval; n++) {
+        for (; n < resetInterval; n++) {
+          if (mcu >= stop && mcu < mcuExpected) return false;
           decodeBlock(component, decodeFn, mcu);
           mcu++;
         }
       } else {
-        for (n = 0; n < resetInterval; n++) {
+        for (; n < resetInterval; n++) {
+          if (mcu >= stop) return false;
           for (i = 0; i < componentsLength; i++) {
             component = components[i];
             h = component.h;
@@ -344,14 +359,18 @@ var JpegImage = (function jpegImage() {
         throw new Error("marker was not found");
       }
 
+      intervalOpen = false;
       if (marker >= 0xFFD0 && marker <= 0xFFD7) { // RSTx
         offset += 2;
       }
       else
         break;
     }
+    scanDone = true;
+    return true;
+    }
 
-    return offset - startOffset;
+    return { step: step, length: function () { return offset - startOffset; } };
   }
 
   function buildComponentData(frame, component) {
@@ -524,8 +543,11 @@ var JpegImage = (function jpegImage() {
 
     requestMemoryAllocation(samplesPerLine * blocksPerColumn * 8);
 
-    var i, j;
-    for (var blockRow = 0; blockRow < blocksPerColumn; blockRow++) {
+    var i, j, blockRow = 0;
+    // now-playing: step(rows) does up to rows block rows, returns whether all are done
+    function step(rows) {
+    var stopRow = Math.min(blocksPerColumn, blockRow + rows);
+    for (; blockRow < stopRow; blockRow++) {
       var scanLine = blockRow << 3;
       for (i = 0; i < 8; i++)
         lines.push(new Uint8Array(samplesPerLine));
@@ -540,7 +562,9 @@ var JpegImage = (function jpegImage() {
         }
       }
     }
-    return lines;
+    return blockRow >= blocksPerColumn;
+    }
+    return { step: step, lines: lines };
   }
 
   function clampTo8bit(a) {
@@ -562,6 +586,9 @@ var JpegImage = (function jpegImage() {
       xhr.send(null);
     },
     parse: function parse(data) {
+      drain(this.parseSteps(data));
+    },
+    parseSteps: function* parseSteps(data) {
       var maxResolutionInPixels = this.opts.maxResolutionInMP * 1000 * 1000;
       var offset = 0, length = data.length;
       function readUint16() {
@@ -574,6 +601,23 @@ var JpegImage = (function jpegImage() {
         var array = data.subarray(offset, offset + length - 2);
         offset += array.length;
         return array;
+      }
+      /** now-playing: up to maxRows rows of block views (prepareComponents); returns whether all are made */
+      function allocRows(frame, maxRows) {
+        var left = maxRows;
+        for (var id in frame.components) {
+          if (!frame.components.hasOwnProperty(id)) continue;
+          var c = frame.components[id], p = c.pend;
+          if (!p) continue;
+          while (c.blocks.length < p.rows) {
+            if (left-- <= 0) return false;
+            var row = [];
+            for (var j = 0; j < p.cols; j++, p.at += 64) row.push(p.all.subarray(p.at, p.at + 64));
+            c.blocks.push(row);
+          }
+          delete c.pend;
+        }
+        return true;
       }
       function prepareComponents(frame) {
         // According to the JPEG standard, the sampling factor must be between 1 and 4
@@ -602,12 +646,10 @@ var JpegImage = (function jpegImage() {
             // Each block is a Int32Array of length 64 (4 x 64 = 256 bytes)
             requestMemoryAllocation(blocksToAllocate * 256);
 
-            for (var i = 0; i < blocksPerColumnForMcu; i++) {
-              var row = [];
-              for (var j = 0; j < blocksPerLineForMcu; j++)
-                row.push(new Int32Array(64));
-              blocks.push(row);
-            }
+            // now-playing: one buffer for all blocks, each block a view of it (was one Int32Array each: thousands of
+            // small buffers, ~50 ms on the car before the first MCU); the rows of views are made by allocRows, a few
+            // at a time (parseSteps)
+            component.pend = { all: new Int32Array(blocksToAllocate * 64), at: 0, rows: blocksPerColumnForMcu, cols: blocksPerLineForMcu };
             component.blocksPerLine = blocksPerLine;
             component.blocksPerColumn = blocksPerColumn;
             component.blocks = blocks;
@@ -761,6 +803,7 @@ var JpegImage = (function jpegImage() {
               offset += 3;
             }
             prepareComponents(frame);
+            while (!allocRows(frame, ALLOC_ROWS)) yield;
             frames.push(frame);
             break;
 
@@ -809,11 +852,12 @@ var JpegImage = (function jpegImage() {
             var spectralStart = data[offset++];
             var spectralEnd = data[offset++];
             var successiveApproximation = data[offset++];
-            var processed = decodeScan(data, offset,
+            var scan = decodeScan(data, offset,
               frame, components, resetInterval,
               spectralStart, spectralEnd,
               successiveApproximation >> 4, successiveApproximation & 15, this.opts);
-            offset += processed;
+            while (!scan.step(SCAN_MCUS)) yield;
+            offset += scan.length();
             break;
 
           case 0xFFFF: // Fill bytes
@@ -865,29 +909,39 @@ var JpegImage = (function jpegImage() {
       this.components = [];
       for (var i = 0; i < frame.componentsOrder.length; i++) {
         var component = frame.components[frame.componentsOrder[i]];
+        var built = buildComponentData(frame, component);
+        while (!built.step(IDCT_ROWS)) yield;
         this.components.push({
-          lines: buildComponentData(frame, component),
+          lines: built.lines,
           scaleX: component.h / frame.maxH,
           scaleY: component.v / frame.maxV
         });
       }
     },
     getData: function getData(width, height) {
+      var data = this.getDataStart(width, height);
+      this.getDataRows(data, width, height, 0, height);
+      return data;
+    },
+    getDataStart: function getDataStart(width, height) {
+      var dataLength = width * height * this.components.length;
+      requestMemoryAllocation(dataLength);
+      return new Uint8Array(dataLength);
+    },
+    /** now-playing: rows [y0, y1) of getData into data (from getDataStart) */
+    getDataRows: function getDataRows(data, width, height, y0, y1) {
       var scaleX = this.width / width, scaleY = this.height / height;
 
       var component1, component2, component3, component4;
       var component1Line, component2Line, component3Line, component4Line;
       var x, y;
-      var offset = 0;
+      var offset = y0 * width * this.components.length;
       var Y, Cb, Cr, K, C, M, Ye, R, G, B;
       var colorTransform;
-      var dataLength = width * height * this.components.length;
-      requestMemoryAllocation(dataLength);
-      var data = new Uint8Array(dataLength);
       switch (this.components.length) {
         case 1:
           component1 = this.components[0];
-          for (y = 0; y < height; y++) {
+          for (y = y0; y < y1; y++) {
             component1Line = component1.lines[0 | (y * component1.scaleY * scaleY)];
             for (x = 0; x < width; x++) {
               Y = component1Line[0 | (x * component1.scaleX * scaleX)];
@@ -900,7 +954,7 @@ var JpegImage = (function jpegImage() {
           // PDF might compress two component data in custom colorspace
           component1 = this.components[0];
           component2 = this.components[1];
-          for (y = 0; y < height; y++) {
+          for (y = y0; y < y1; y++) {
             component1Line = component1.lines[0 | (y * component1.scaleY * scaleY)];
             component2Line = component2.lines[0 | (y * component2.scaleY * scaleY)];
             for (x = 0; x < width; x++) {
@@ -923,7 +977,7 @@ var JpegImage = (function jpegImage() {
           component1 = this.components[0];
           component2 = this.components[1];
           component3 = this.components[2];
-          for (y = 0; y < height; y++) {
+          for (y = y0; y < y1; y++) {
             component1Line = component1.lines[0 | (y * component1.scaleY * scaleY)];
             component2Line = component2.lines[0 | (y * component2.scaleY * scaleY)];
             component3Line = component3.lines[0 | (y * component3.scaleY * scaleY)];
@@ -963,7 +1017,7 @@ var JpegImage = (function jpegImage() {
           component2 = this.components[1];
           component3 = this.components[2];
           component4 = this.components[3];
-          for (y = 0; y < height; y++) {
+          for (y = y0; y < y1; y++) {
             component1Line = component1.lines[0 | (y * component1.scaleY * scaleY)];
             component2Line = component2.lines[0 | (y * component2.scaleY * scaleY)];
             component3Line = component3.lines[0 | (y * component3.scaleY * scaleY)];
@@ -994,17 +1048,30 @@ var JpegImage = (function jpegImage() {
         default:
           throw new Error('Unsupported color mode');
       }
-      return data;
     },
     copyToImageData: function copyToImageData(imageData, formatAsRGBA) {
+      drain(this.copyToImageDataSteps(imageData, formatAsRGBA));
+    },
+    copyToImageDataSteps: function* copyToImageDataSteps(imageData, formatAsRGBA) {
       var width = imageData.width, height = imageData.height;
+      var data = this.getDataStart(width, height);
+      for (var y0 = 0; y0 < height; y0 += PIXEL_ROWS) {
+        var y1 = Math.min(height, y0 + PIXEL_ROWS);
+        this.getDataRows(data, width, height, y0, y1);
+        this.copyRows(data, imageData, formatAsRGBA, y0, y1);
+        yield;
+      }
+    },
+    /** now-playing: rows [y0, y1) of copyToImageData */
+    copyRows: function copyRows(data, imageData, formatAsRGBA, y0, y1) {
+      var width = imageData.width;
       var imageDataArray = imageData.data;
-      var data = this.getData(width, height);
-      var i = 0, j = 0, x, y;
+      var nc = this.components.length;
+      var i = y0 * width * nc, j = y0 * width * (formatAsRGBA ? 4 : 3), x, y;
       var Y, K, C, M, R, G, B;
       switch (this.components.length) {
         case 1:
-          for (y = 0; y < height; y++) {
+          for (y = y0; y < y1; y++) {
             for (x = 0; x < width; x++) {
               Y = data[i++];
 
@@ -1018,7 +1085,7 @@ var JpegImage = (function jpegImage() {
           }
           break;
         case 3:
-          for (y = 0; y < height; y++) {
+          for (y = y0; y < y1; y++) {
             for (x = 0; x < width; x++) {
               R = data[i++];
               G = data[i++];
@@ -1034,7 +1101,7 @@ var JpegImage = (function jpegImage() {
           }
           break;
         case 4:
-          for (y = 0; y < height; y++) {
+          for (y = y0; y < y1; y++) {
             for (x = 0; x < width; x++) {
               C = data[i++];
               M = data[i++];
@@ -1090,12 +1157,30 @@ var JpegImage = (function jpegImage() {
 
 if (typeof module !== 'undefined') {
 	module.exports = decode;
+	module.exports.decodeSteps = decodeSteps;
 } else if (typeof window !== 'undefined') {
 	window['jpeg-js'] = window['jpeg-js'] || {};
 	window['jpeg-js'].decode = decode;
 }
 
+/** run a step generator to its end (the synchronous decode) */
+function drain(it) {
+  var r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+
 function decode(jpegData, userOpts = {}) {
+  return drain(decodeSteps(jpegData, userOpts));
+}
+
+/*
+ * now-playing: the decode as steps (a generator that yields every few MCUs, block rows and pixel rows; the loops
+ * themselves stay in plain functions, which Node 8 optimises), so the caller can spread one cover over several
+ * turns of the event loop and the page draws on between them (on the car a 560x560 cover took 210-580 ms in one
+ * go). decode() runs it to the end. One at a time: the memory cap below is one counter for all decodes.
+ */
+function* decodeSteps(jpegData, userOpts = {}) {
   var defaultOpts = {
     // "undefined" means "Choose whether to transform colors based on the image’s color model."
     colorTransform: undefined,
@@ -1113,7 +1198,7 @@ function decode(jpegData, userOpts = {}) {
   // If this constructor ever supports async decoding this will need to be done differently.
   // Until then, treating as singleton limit is fine.
   JpegImage.resetMaxMemoryUsage(opts.maxMemoryUsageInMB * 1024 * 1024);
-  decoder.parse(arr);
+  yield* decoder.parseSteps(arr);
 
   var channels = (opts.formatAsRGBA) ? 4 : 3;
   var bytesNeeded = decoder.width * decoder.height * channels;
@@ -1145,7 +1230,7 @@ function decode(jpegData, userOpts = {}) {
     throw err;
   }
 
-  decoder.copyToImageData(image, opts.formatAsRGBA);
+  yield* decoder.copyToImageDataSteps(image, opts.formatAsRGBA);
 
   return image;
 }

@@ -23,7 +23,10 @@ An iDrive 7 app (MGU, central display 1920×720) that shows the song that is pla
   cover is decoded the old one stays (0.6.0 faded to the empty glass and back), and a picture that comes again keeps
   its id - the next song of the same album, or the G23's cover file, which for a new song first still holds the old
   picture and is rewritten ~2 s later (0.6.0 faded from the old cover to itself). The old cover is kept up to 6 s
-  after a song change while the new one is on its way.
+  after a song change while the new one is on its way. Since 0.6.2 the glow no longer stops before the fade: the new
+  cover is decoded and its pictures are built in slices of a few milliseconds, the page drawing on between them
+  (0.6.1 in the car: the decode held the page 210–580 ms in one piece, then four ~250 ms pieces). One short pause
+  is left: the garbage collection right before the fade (~50 ms in the car), which keeps the memory down.
 - **No home-screen tile** (since 0.6.0): drawing it and handing it to the HMI as a PNG every second cost the page
   60–140 ms each time in the car, also while the full screen showed. The app is opened from the app menu.
 - **Controls in the full screen** (GPU renderer): tap ⏮ ⏯ ⏭, or turn the controller (a ring moves over the three
@@ -100,6 +103,13 @@ How it is drawn, so it stays cheap:
   garbage collection runs right after the new pictures are built (in the pause that the build makes anyway). The four
   pictures are built one per step, the page going on between them. Node 8 on the Mac, 130 s, a new cover every 25 s:
   external memory at most 48 instead of 107 MB, RSS at most 109 instead of 155 MB.
+- **Song change in slices (0.6.2):** the JPEG decoder (`jpeg_decoder.js`) runs as steps that yield every few MCUs,
+  block rows and pixel rows, its loops still in plain functions (Node 8 optimises those, not loops in generators);
+  the scenes and fronts are built in bands of 16 rows, the pictures pasted in are scaled in bands too, and every
+  in-place operation of `img.js` takes a row range. `slice.js` runs such work ~6 ms at a time and gives the event loop
+  a turn after each slice, so the renderer's frame requests are answered in between. Every band gives the same bytes
+  as the whole picture (tests compare all eight designs). On the Mac with Node 8 the longest step is ~0.5 ms
+  (decode) and ~1–3 ms (scenes), the total time the same as before.
 - **Node 8 kept every garbage collection** the stutter meter watches in its performance timeline, for good, and from
   the 150th on printed a warning with a stack at each one. Fixed in 0.6.0 (`performance.clearGC()`, `hitch.js`).
 
@@ -195,9 +205,11 @@ apps/gs_nowplaying/
   players.js  MediaPlayer per source: title, time, state, cover file; buttons and seeking
   media.js    model: MediaPlayer first, else HmiMediaState (meta.js: reading fields, chunks.js: cover chunks)
   demo.js     demo songs for the PC and the emulator
-  decode.js   PNG (own decoder) and JPEG (jpeg_decoder.js = jpeg-js)
-  img.js      scaling, blurring, tone, rounded pasting, shadows
-  cover.js    cover cache, finished opaque scenes at target size, and the cover "front" with alpha for the glow
+  decode.js   PNG (own decoder) and JPEG (jpeg_decoder.js = jpeg-js, as steps)
+  img.js      scaling, blurring, tone, rounded pasting, shadows (in-place ones also for a band of rows)
+  cover.js    cover cache, finished opaque scenes at target size, and the cover "front" with alpha for the glow,
+              built band by band
+  slice.js    runs long work in slices of a few ms, the page drawing on between them
   glow.js     the glow: colours from the cover, cloud paths per mode, triangles per frame, its own clock
   hitch.js    stutter meter: renderer ticks, the app's answers, Node's garbage collections
   lang.js     English and German words, the HMI language, the settings' labels
@@ -231,6 +243,12 @@ and time on the right, so a photo speaks for itself. The diagnosis is in German.
 | Quelle (source) | source shown, whether controllable, last command and answer, MediaPlayer sources, display mode (glow, renderer fps and ms, language), renderer |
 | Cover | chunks, format (JPEG/PNG), size, decode time, errors; cover files read, error code and folder |
 | Schnittstellen (interfaces) | all media sources side by side (MediaPlayer per source, HmiMediaState, CarPlay, catalogue) |
+
+The catalogue (the unit's SOME/IP interface list, 4.9 MB on the G23) is read one interface at a time and only a
+summary of ~9 KB is kept, also in `catalog-summary.json` in the data folder, so later starts do not read the
+catalogue at all until the unit's software changes it. Parsed whole (up to 0.6.1) it grew the heap by ~30 MB for
+good each run the diagnosis was opened (0.6.1 in the car: RSS ~200 MB, close to where the app manager stops an
+app); now ~13 MB the first time and nothing after that.
 | System | uptime, Node and its start options (whether a GC can be forced, heap limit), memory with the highest RSS, stutters (count by cause, the last one, garbage collection), state of the report file |
 
 The app writes the same values as `diagnose.txt` and `diagnose.json` into its data folder: 90 s after start, every

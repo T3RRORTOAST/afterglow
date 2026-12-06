@@ -26,6 +26,7 @@ const { Recorder, setImage, imageById } = require('./kit/record');
 const { Media } = require('./media');
 const { startDemo } = require('./demo');
 const { Covers } = require('./cover');
+const slice = require('./slice');
 const { sniff } = require('./decode');
 const P = require('./player');
 const diagUi = require('./diag');
@@ -53,6 +54,7 @@ const LONG_MS = 1000;                            // a press held this long opens
 const BUTTONS = ['prev', 'play', 'next'];        // the controller's ring, left to right
 const MEM_SAMPLE_MS = 5000;                       // the highest RSS: sampled this often
 const MEM_LOG_MS = 60000;                         // and logged this often
+const SCENE_SLICE_MS = 6;                         // scene building per turn of the event loop (slice.js)
 const PROBE_IDLE_MS = 30000;                     // the media probe stops this long after the diagnosis closed
 const HMS = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
 const REPORT_FIRST_MS = 90000;                   // the report file: first written this long after the start,
@@ -486,25 +488,20 @@ mgu.run({
             if (key === shownKey || sceneBusy) return;
             sceneBusy = true;
             const t0 = Date.now(), built0 = covers.built, keepBg = { keepBg: withGlow }, got = {};
-            // one picture a step, the page drawing on between them: on the car the four took ~1 s in one go, the glow
-            // standing still meanwhile. The old cover stays until all four are there, then the cross-fade starts.
-            const steps = [
-                () => { got.awake = covers.scene(e, LA, keepBg); },
-                () => { got.idle = covers.scene(e, LI, keepBg); },
+            // band by band in slices of ~6 ms (slice.js), the page drawing on between them: on the car the four took
+            // ~1 s (0.6.0: one picture a step, ~250 ms each, the glow standing still meanwhile). The old cover stays
+            // until all four are there, then the cross-fade starts.
+            function* build() {
+                got.awake = yield* covers.sceneSteps(e, LA, keepBg);
+                got.idle = yield* covers.sceneSteps(e, LI, keepBg);
                 // the fronts for the glow (cover.js front), only while it is on
-                () => { got.fa = withGlow ? covers.front(e, LA) : null; },
-                () => { got.fi = withGlow ? covers.front(e, LI) : null; covers.dropBgs(); },
-            ];
-            let i = 0;
-            const next = () => {
-                try {
-                    while (i < steps.length) {
-                        const b0 = covers.built;
-                        steps[i++]();
-                        if (covers.built !== b0 && i < steps.length) { setImmediate(next); return; }
-                    }
-                    commit();
-                } catch (err) { covers.dropBgs(); log.error('player scene', err); }
+                got.fa = withGlow ? yield* covers.frontSteps(e, LA) : null;
+                got.fi = withGlow ? yield* covers.frontSteps(e, LI) : null;
+                covers.dropBgs();
+            }
+            const done = (err) => {
+                if (err) { covers.dropBgs(); log.error('player scene', err); }
+                else try { commit(); } catch (e2) { log.error('player scene', e2); }
                 sceneBusy = false;
                 kick();
             };
@@ -530,7 +527,7 @@ mgu.run({
                 if (built) log.info('scenes: ' + built + ' built in ' + ms + ' ms' + (fa ? ' (glow fronts ' + fa.w + 'x' + fa.h + ' + ' + (fi ? fi.w + 'x' + fi.h : '-') + ')' : '') + (gcMs >= 0 ? ', gc ' + gcMs + ' ms' : ''));
                 shownKey = key;
             };
-            setImmediate(next);
+            slice.run(build(), SCENE_SLICE_MS).then(() => done(null), done);
         }
         function renderPlayer() {
             const cv = ctx.canvas(W, H).clear('#000000');
@@ -639,7 +636,8 @@ mgu.run({
             diagSeenAt = Date.now();
             if (probe || !native) return;
             // the MediaPlayer sources players.js subscribes are fed in (not a second subscription each)
-            probe = new Probe(ctx.signals, log, { fed: players ? players.instances.map((i) => ({ iface: MP, instance: i })) : [] });
+            probe = new Probe(ctx.signals, log, { fed: players ? players.instances.map((i) => ({ iface: MP, instance: i })) : [],
+                cache: report.catalogCache(ctx.dataDir || null) });
             diagSrc.probe = probe;
             probe.start().then(kick);
         }

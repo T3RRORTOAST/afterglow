@@ -31,12 +31,13 @@
  *   p.stop()
  *
  * Read-only: signals.watch() only (it subscribes and reads with getValue). Never a method call, never a
- * field write. The catalog is read with fs.readFile; a cover file named in metadata only with fs.statSync.
+ * field write. The catalog is read with fs.readFile (its summary kept through opts.cache, report.js catalogCache); a cover file named in metadata only with fs.statSync.
  * Node 8: no ?., ??, object spread or optional catch binding.
  */
 const fs = require('fs');
 const path = require('path');
 const { parseMeta, parseProgress } = require('./meta');
+const slice = require('./slice');
 
 const MP = 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer';
 const CPM = 'de.bmw.infotainment.a4a.carplay.CarPlayManager';
@@ -265,36 +266,28 @@ function fieldNames(i) {
     return Array.isArray(f) ? f.map((x) => (x && x.name) || x).filter((x) => typeof x === 'string') : Object.keys(f);
 }
 
-/**
- * Read-only search of the unit's catalog. -> { path, total, candidates: [{ iface, words, fields }],
- * instances: { iface: [names] }, known: { iface: { fields: [[name, flags]], instances } } } or { path, error }.
- * Parsed once; only this summary is kept.
- */
-function scanCatalogText(text, file) {
-    let db;
-    try { db = JSON.parse(text); } catch (e) { return { path: file, error: 'JSON: ' + errText(e) }; }
-    const all = (db && db.interfaces && typeof db.interfaces === 'object') ? db.interfaces : (db && typeof db === 'object' && !Array.isArray(db) ? db : {});
-    const ids = (db && db.instanceIDs && typeof db.instanceIDs === 'object') ? db.instanceIDs : {};
-    const names = Object.keys(all);
-    const hits = [];
-    names.forEach((name) => {
-        let t;
-        try { t = JSON.stringify(all[name]); } catch (e) { return; }
-        const words = {};
-        const re = /"([A-Za-z_][A-Za-z0-9_]{2,60})"/g;
-        for (let m = re.exec(t); m; m = re.exec(t)) if (CATALOG_WORDS.test(m[1])) words[m[1]] = true;
-        const w = Object.keys(words);
-        if (!w.length) return;
-        const fd = (all[name] && all[name].fields && typeof all[name].fields === 'object' && !Array.isArray(all[name].fields)) ? all[name].fields : {};
-        // fields worth declaring next time: their name or their type names now-playing data
-        const fields = fieldNames(all[name]).filter((f) => {
-            if (CATALOG_WORDS.test(f) || NAME.title.test(f) || /cover|elapsed|duration|player|playback|currentitem/i.test(f)) return true;
-            let ft = '';
-            try { ft = JSON.stringify(fd[f] || ''); } catch (e) { ft = ''; }
-            return CATALOG_WORDS.test(ft);
-        }).slice(0, 24).map((f) => [f, flagsOf(fd[f])]);
-        hits.push({ iface: name, words: w.slice(0, 12), n: w.length, fields });
-    });
+/** one interface of the catalog: a candidate { iface, words, n, fields } when its definition names now-playing data */
+function catalogHit(name, def) {
+    let t;
+    try { t = JSON.stringify(def); } catch (e) { return null; }
+    const words = {};
+    const re = /"([A-Za-z_][A-Za-z0-9_]{2,60})"/g;
+    for (let m = re.exec(t); m; m = re.exec(t)) if (CATALOG_WORDS.test(m[1])) words[m[1]] = true;
+    const w = Object.keys(words);
+    if (!w.length) return null;
+    const fd = (def && def.fields && typeof def.fields === 'object' && !Array.isArray(def.fields)) ? def.fields : {};
+    // fields worth declaring next time: their name or their type names now-playing data
+    const fields = fieldNames(def).filter((f) => {
+        if (CATALOG_WORDS.test(f) || NAME.title.test(f) || /cover|elapsed|duration|player|playback|currentitem/i.test(f)) return true;
+        let ft = '';
+        try { ft = JSON.stringify(fd[f] || ''); } catch (e) { ft = ''; }
+        return CATALOG_WORDS.test(ft);
+    }).slice(0, 24).map((f) => [f, flagsOf(fd[f])]);
+    return { iface: name, words: w.slice(0, 12), n: w.length, fields };
+}
+
+/** the summary from the interface names, the candidates, the instanceIDs and the definitions of the known four */
+function catalogSummary(file, names, hits, ids, defs) {
     const media = (h) => (/(carplay|a4a|media|entertainment|audio|music|player)/i.test(h.iface) ? 1 : 0);
     hits.sort((a, b) => media(b) - media(a) || b.n - a.n);
     const instances = {};
@@ -302,23 +295,144 @@ function scanCatalogText(text, file) {
     [MP, CPM, HMS, DMP].forEach((n) => {
         const inst = ids[n] && typeof ids[n] === 'object' ? Object.keys(ids[n]).slice(0, 24) : [];
         if (inst.length) instances[n] = inst;
-        if (!all[n]) return;
-        const fd = all[n].fields && typeof all[n].fields === 'object' && !Array.isArray(all[n].fields) ? all[n].fields : {};
-        known[n] = { fields: fieldNames(all[n]).slice(0, 60).map((f) => [f, flagsOf(fd[f])]), instances: inst };
+        if (!defs[n]) return;
+        const fd = defs[n].fields && typeof defs[n].fields === 'object' && !Array.isArray(defs[n].fields) ? defs[n].fields : {};
+        known[n] = { fields: fieldNames(defs[n]).slice(0, 60).map((f) => [f, flagsOf(fd[f])]), instances: inst };
     });
     return { path: file, total: names.length, candidates: hits.slice(0, 40).map((h) => ({ iface: h.iface, words: h.words, fields: h.fields })), instances, known };
 }
 
-/** Reads and scans the catalog; never rejects. */
-function scanCatalog(file) {
+/**
+ * Read-only search of the unit's catalog. -> { path, total, candidates: [{ iface, words, fields }],
+ * instances: { iface: [names] }, known: { iface: { fields: [[name, flags]], instances } } } or { path, error }.
+ * Only this summary is kept. scanCatalogSteps reads it one interface at a time (a generator, slice.js runs it):
+ * parsed whole, the car's 4.9 MB catalog grew the heap by ~30 MB for good (Node 8 keeps the pages: 0.6.1 on the
+ * car, RSS ~200 MB, where the app manager stops an app); text it cannot split goes through JSON.parse whole.
+ */
+function scanCatalogText(text, file) { return slice.drain(scanCatalogSteps(text, file)); }
+
+function* scanCatalogSteps(text, file) {
+    let top;
+    try { top = objectMembers(text, skipWs(text, 0)); } catch (e) { top = null; }
+    if (!top) return scanCatalogWhole(text, file);
+    if (top.interfaces && text.charCodeAt(top.interfaces[0]) === 91) return scanCatalogWhole(text, file);   // (a list: as JSON.parse takes it)
+    const ifaces = top.interfaces && text.charCodeAt(top.interfaces[0]) === 123 ? top.interfaces : null;
+    let ids = {};
+    if (top.instanceIDs) {
+        try { const v = JSON.parse(text.slice(top.instanceIDs[0], top.instanceIDs[1])); if (v && typeof v === 'object') ids = v; } catch (e) { return scanCatalogWhole(text, file); }
+    }
+    let list;
+    try { list = ifaces ? objectMembers(text, ifaces[0]) : top; } catch (e) { return scanCatalogWhole(text, file); }
+    const names = Object.keys(list), hits = [], defs = {};
+    for (let i = 0; i < names.length; i++) {
+        const r = list[names[i]];
+        let def;
+        try { def = JSON.parse(text.slice(r[0], r[1])); } catch (e) { return scanCatalogWhole(text, file); }
+        const h = catalogHit(names[i], def);
+        if (h) hits.push(h);
+        if (names[i] === MP || names[i] === CPM || names[i] === HMS || names[i] === DMP) defs[names[i]] = def;
+        if (i % 8 === 7) yield;
+    }
+    return catalogSummary(file, names, hits, ids, defs);
+}
+
+/** the catalog parsed whole (text the splitter does not take: not an object, or not JSON - then the error) */
+function scanCatalogWhole(text, file) {
+    let db;
+    try { db = JSON.parse(text); } catch (e) { return { path: file, error: 'JSON: ' + errText(e) }; }
+    const all = (db && db.interfaces && typeof db.interfaces === 'object') ? db.interfaces : (db && typeof db === 'object' && !Array.isArray(db) ? db : {});
+    const ids = (db && db.instanceIDs && typeof db.instanceIDs === 'object') ? db.instanceIDs : {};
+    const names = Object.keys(all), hits = [], defs = {};
+    names.forEach((name) => { const h = catalogHit(name, all[name]); if (h) hits.push(h); });
+    [MP, CPM, HMS, DMP].forEach((n) => { if (all[n]) defs[n] = all[n]; });
+    return catalogSummary(file, names, hits, ids, defs);
+}
+
+/* the splitter: an object's members as { key: [start, end) of its value text }, without parsing the values */
+function skipWs(t, i) {
+    for (;;) { const c = t.charCodeAt(i); if (c === 32 || c === 10 || c === 13 || c === 9) i++; else return i; }
+}
+function skipString(t, i) {            // t[i] is '"'; the index after the closing quote
+    for (let j = t.indexOf('"', i + 1); ; j = t.indexOf('"', j + 1)) {
+        if (j < 0) throw new Error('string');
+        let k = j - 1, bs = 0;
+        while (t.charCodeAt(k) === 92) { bs++; k--; }
+        if (!(bs & 1)) return j + 1;
+    }
+}
+function skipValue(t, i) {
+    const c = t.charCodeAt(i);
+    if (c === 34) return skipString(t, i);
+    if (c === 123 || c === 91) {
+        let depth = 0;
+        for (const n = t.length; i < n; ) {
+            const d = t.charCodeAt(i);
+            if (d === 34) { i = skipString(t, i); continue; }
+            if (d === 123 || d === 91) depth++;
+            else if (d === 125 || d === 93) { if (--depth === 0) return i + 1; }
+            i++;
+        }
+        throw new Error('unclosed');
+    }
+    let j = i;
+    for (const n = t.length; j < n; j++) { const d = t.charCodeAt(j); if (d === 44 || d === 125 || d === 93 || d === 32 || d === 10 || d === 13 || d === 9) break; }
+    if (j === i) throw new Error('value');
+    return j;
+}
+function objectMembers(t, i) {
+    if (t.charCodeAt(i) !== 123) return null;
+    const out = Object.create(null);
+    i = skipWs(t, i + 1);
+    if (t.charCodeAt(i) === 125) return out;
+    for (;;) {
+        if (t.charCodeAt(i) !== 34) throw new Error('key');
+        const ke = skipString(t, i), key = JSON.parse(t.slice(i, ke));
+        i = skipWs(t, ke);
+        if (t.charCodeAt(i) !== 58) throw new Error(':');
+        i = skipWs(t, i + 1);
+        const ve = skipValue(t, i);
+        if (key in out) delete out[key];          // (JSON.parse: the last one counts; here it also goes last)
+        out[key] = [i, ve];
+        i = skipWs(t, ve);
+        const c = t.charCodeAt(i);
+        if (c === 44) { i = skipWs(t, i + 1); continue; }
+        if (c === 125) return out;
+        throw new Error('member');
+    }
+}
+
+/*
+ * Reads and scans the catalog; never rejects. The summary is kept for the app's run (the probe starts anew each
+ * time the diagnosis opens) and, through cache ({ load(cb), save(obj) }: report.js catalogCache, the app's data
+ * folder; this module writes nothing), for later runs, keyed by the catalog's size and time: the catalog changes
+ * only with the unit's software.
+ */
+let catMemo = null;
+function scanCatalog(file, cache) {
     return new Promise((resolve) => {
         fs.stat(file, (e, st) => {
             if (e) return resolve({ path: file, error: String(e.code || errText(e)) });
             if (st.size > MAX_CATALOG_BYTES) return resolve({ path: file, error: 'zu groß (' + Math.round(st.size / 1048576) + ' MB)' });
-            fs.readFile(file, 'utf8', (e2, text) => {
+            const key = file + '|' + st.size + '|' + (st.mtime ? st.mtime.getTime() : 0);
+            if (catMemo && catMemo.key === key) return resolve(catMemo.cat);
+            const keep = (cat) => {
+                if (!cat.error) {
+                    catMemo = { key, cat };
+                    if (cache) try { cache.save({ v: 1, key, cat }); } catch (e6) { /* only a cache */ }
+                }
+                resolve(cat);
+            };
+            const scan = () => fs.readFile(file, 'utf8', (e2, text) => {
                 if (e2) return resolve({ path: file, error: String(e2.code || errText(e2)) });
-                try { resolve(scanCatalogText(text, file)); } catch (e3) { resolve({ path: file, error: errText(e3) }); }
+                slice.run(scanCatalogSteps(text, file), 8).then(keep, (e3) => resolve({ path: file, error: errText(e3) }));
             });
+            if (!cache) return scan();
+            try {
+                cache.load((c) => {
+                    if (c && c.v === 1 && c.key === key && c.cat && typeof c.cat === 'object' && !c.cat.error) { catMemo = { key, cat: c.cat }; return resolve(c.cat); }
+                    scan();
+                });
+            } catch (e4) { scan(); }
         });
     });
 }
@@ -343,6 +457,7 @@ class Probe {
         };
         this.now = typeof o.now === 'function' ? o.now : Date.now;
         this.catalogPath = o.catalog || CATALOG;
+        this.cache = o.cache || null;            // the catalog's summary for later runs (scanCatalog; report.js catalogCache)
         this.missingFile = o.missingFile || path.join(__dirname, 'kit', 'missing-interfaces.json');
         this.rowsList = [];          // subscriptions and fed sources (status rows)
         this.groups = new Map();     // 'Iface/instance' -> { iface, instance, fields: { name: { value, at, n } }, updates, lastAt }
@@ -360,7 +475,7 @@ class Probe {
         this.started = true;
         try {
             try { this.missing = JSON.parse(fs.readFileSync(this.missingFile, 'utf8')) || {}; } catch (e) { this.missing = {}; }
-            this.cat = await scanCatalog(this.catalogPath);
+            this.cat = await scanCatalog(this.catalogPath, this.cache);
             if (this.cat.error) this.log.warn('probe: Katalog ' + this.cat.error);
             else this.log.info('probe: Katalog ' + this.cat.total + ' Interfaces, ' + this.cat.candidates.length + ' Kandidaten');
             const watch = this.signals && typeof this.signals.watch === 'function' ? this.signals.watch : null;
@@ -643,4 +758,4 @@ class Probe {
     }
 }
 
-module.exports = { Probe, TARGETS, FED, CATALOG_ONLY, scanCatalog, scanCatalogText, pickInstances, trackIn, normalize, lite, sampleOf, shapeOf };
+module.exports = { Probe, TARGETS, FED, CATALOG_ONLY, scanCatalog, scanCatalogText, scanCatalogWhole, pickInstances, trackIn, normalize, lite, sampleOf, shapeOf };

@@ -8,9 +8,14 @@
  *
  * entry = { id, sharp: {w,h,data}, base: {w,h,data} }; base is the small (64 px) blurred and toned cover.
  * Nothing about image contents is logged; errors keep only their kind and the first 4 bytes as hex.
+ *
+ * The heavy parts run in slices (slice.js), the page drawing on between them: add() decodes one cover at a time in
+ * steps, sceneSteps() / frontSteps() are generators that build a scene or a front band by band (BAND rows; every
+ * band the same bytes the whole picture gives there). scene() and front() run them to the end at once.
  */
 const decoder = require('./decode');
 const I = require('./img');
+const slice = require('./slice');
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_SCENES = 12;
@@ -18,7 +23,8 @@ const MAX_BGS = 2;
 const NEUTRAL_TOP = [0x1d, 0x20, 0x28], NEUTRAL_BOTTOM = [0x0b, 0x0c, 0x10];
 const PLACEHOLDER_TOP = [0x2c, 0x30, 0x3a], PLACEHOLDER_BOTTOM = [0x22, 0x25, 0x2d]; // around #262a33
 
-const tick = () => new Promise((resolve) => setImmediate(resolve));
+const BAND = 16;           // rows of a scene per step (~5 ms on the car)
+const SLICE_MS = 6;        // work per turn of the event loop (add())
 
 function headHex(bytes) {
     let s = '';
@@ -41,6 +47,8 @@ class Covers {
         this.lastError = null;
         this.lastDecodeMs = 0;
         this.built = 0;             // scenes and fronts built (not from the cache), for the caller's log and GC
+        this.sliceMs = opts.sliceMs || SLICE_MS;
+        this.queue = Promise.resolve();   // one decode at a time (the JPEG decoder's memory cap is one counter)
     }
 
     /** Decode and prepare a cover. Resolves to the entry, or null on error (see stats().lastError). */
@@ -48,25 +56,29 @@ class Covers {
         const have = this.get(id);
         if (have) return Promise.resolve(have);
         if (this.pending.has(id)) return this.pending.get(id);
-        const p = this._build(id, bytes).then((e) => { this.pending.delete(id); return e; },
+        const p = this.queue.then(() => slice.run(this._build(id, bytes), this.sliceMs)).then((e) => { this.pending.delete(id); return e; },
             (err) => { this.pending.delete(id); this._fail(err && err.kind ? err.kind : 'internal', bytes); return null; });
+        this.queue = p.then(() => null, () => null);
         this.pending.set(id, p);
         return p;
     }
 
-    async _build(id, bytes) {
+    /** the decode and preparation of one cover as steps (slice.js); returns the entry or null */
+    *_build(id, bytes) {
         const t0 = Date.now();
         if (!bytes || !bytes.length) { this._fail('format', bytes); return null; }
         if (bytes.length > MAX_BYTES) { this._fail('tooLarge', bytes); return null; }
-        await tick();
+        yield;
         let im;
-        try { im = decoder.decode(bytes); } catch (e) { this._fail(e && e.kind ? e.kind : 'corrupt', bytes); return null; }
-        await tick();
+        try { im = yield* decoder.decodeSteps(bytes); } catch (e) { this._fail(e && e.kind ? e.kind : 'corrupt', bytes); return null; }
+        yield;
         const sq = I.cropSquare(im);
         im = null;
+        yield;
         const sharp = sq.w > this.sharpSize ? I.resize(sq, this.sharpSize, this.sharpSize) : sq;
-        await tick();
+        yield;
         let base = I.resize(sq, this.baseSize, this.baseSize);
+        yield;
         base = I.blur(base, 6, 3);
         I.tone(base, 1, 1.15);
         const entry = { id: id, sharp: sharp, base: base };
@@ -93,7 +105,10 @@ class Covers {
      * again (the most expensive part of a front: ~250 ms per layout on the car). front() takes it; dropBgs() drops
      * what no front took.
      */
-    scene(entry, L, opts) {
+    scene(entry, L, opts) { return slice.drain(this.sceneSteps(entry, L, opts)); }
+
+    /** scene() as steps (a generator, band by band; slice.js runs it); returns the scene */
+    *sceneSteps(entry, L, opts) {
         const key = (entry ? entry.id : 'none') + '|' + L.key;
         const hit = this.scenes.get(key);
         if (hit) {
@@ -103,7 +118,7 @@ class Covers {
         }
         this.built++;
         const keep = !!(opts && opts.keepBg && entry && L.cover && L.cover.size > 0);
-        const im = entry ? this._coverScene(entry, L, keep ? (bg) => this._keepBg(key, bg) : null) : this._neutralScene(L);
+        const im = entry ? yield* this._coverScene(entry, L, keep ? (bg) => this._keepBg(key, bg) : null) : yield* this._neutralScene(L);
         this.scenes.set(key, im);
         while (this.scenes.size > this.maxScenes) this.scenes.delete(this.scenes.keys().next().value);
         return im;
@@ -124,33 +139,46 @@ class Covers {
     dropBgs() { this.bgs.clear(); }
 
     /** onBg(img): gets the background as front() needs it (no disc, shadow or cover; fade and shade applied) */
-    _coverScene(entry, L, onBg) {
-        let bg, solid = null;
+    *_coverScene(entry, L, onBg) {
+        const w = L.w | 0, h = L.h | 0;
+        let bg, solid = null, plan = null;
         if (L.bg === 'solid') {
             solid = L.bgColor || shade(I.average(entry.base), num(L.bgDark, 0.45));
-            bg = I.create(L.w, L.h, solid);
+            bg = I.create(w, h, solid);
         } else {
-            bg = I.fillCover(entry.base, L.w, L.h);
-            I.tone(bg, num(L.bright, 1), num(L.sat, 1), true);
+            plan = I.fillCoverPlan(entry.base, w, h);
+            bg = { w: plan.w, h: plan.h, data: new Uint8Array(plan.w * plan.h * 4) };
         }
-        I.vignette(bg, num(L.vignette, 0));
-        // (hfade and bottomShade work pixel by pixel: on a copy taken here they give what a scene without the cover would)
-        const plain = onBg ? I.copy(bg) : null;
-        if (L.disc) I.disc(bg, L.disc.cx, L.disc.cy, L.disc.r, entry.sharp, L.disc.lr);
-        const c = L.cover;
-        if (c && c.size > 0) {
-            this._shadow(bg, c, L.shadow);
-            const s = entry.sharp;
-            const img = s.w === c.size && s.h === c.size ? s : I.resize(s, c.size, c.size);
-            I.paste(bg, img, c.x, c.y, c.r || 0);
+        yield;
+        // (the copy is taken after the vignette: hfade and bottomShade work pixel by pixel, so on it they give what a
+        // scene without the cover would)
+        const plain = onBg ? { w: bg.w, h: bg.h, data: new Uint8Array(bg.data.length) } : null;
+        if (plain) yield;
+        const c = L.cover, dk = L.disc, sh = L.shadow, F = L.fade, fadeTo = solid || [0, 0, 0];
+        const bright = num(L.bright, 1), sat = num(L.sat, 1), vig = num(L.vignette, 0), bs = num(L.bottomShade, 0);
+        // the pictures pasted in, at their size once (not again for every band), scaled band by band too
+        const s = entry.sharp;
+        const img = c && c.size > 0 ? yield* scaled(s, c.size) : null;
+        const label = dk && dk.lr > 0 ? yield* scaled(s, Math.round(dk.lr * 2)) : null;
+        for (let y0 = 0; y0 < bg.h; y0 += BAND) {
+            const y1 = Math.min(bg.h, y0 + BAND);
+            if (plan) { I.fillCoverRows(plan, bg, y0, y1); I.tone(bg, bright, sat, true, y0, y1); }
+            I.vignette(bg, vig, y0, y1);
+            if (plain) I.copyRows(bg, plain, y0, y1);
+            if (dk) I.disc(bg, dk.cx, dk.cy, dk.r, label, dk.lr, y0, y1);
+            if (img) {
+                if (sh && sh.alpha > 0) I.shadow(bg, c.x, c.y + (sh.dy || 0), c.size, c.r || 0, sh.blur || 0, sh.alpha, y0, y1);
+                I.paste(bg, img, c.x, c.y, c.r || 0, y0, y1);
+            }
+            if (F) I.hfade(bg, F.x0, F.x1, fadeTo, y0, y1);
+            I.bottomShade(bg, bs, y0, y1);
+            if (plain) {
+                if (F) I.hfade(plain, F.x0, F.x1, fadeTo, y0, y1);
+                I.bottomShade(plain, bs, y0, y1);
+            }
+            yield;
         }
-        if (L.fade) I.hfade(bg, L.fade.x0, L.fade.x1, solid || [0, 0, 0]);
-        I.bottomShade(bg, num(L.bottomShade, 0));
-        if (plain) {
-            if (L.fade) I.hfade(plain, L.fade.x0, L.fade.x1, solid || [0, 0, 0]);
-            I.bottomShade(plain, num(L.bottomShade, 0));
-            onBg(plain);
-        }
+        if (plain) onBg(plain);
         return bg;
     }
 
@@ -161,16 +189,19 @@ class Covers {
      * scene and the glow, the page looks as the scene where the front is opaque, and the glow shows where it is
      * clear (less in the shadow). Cached as the scenes are (key + '|front').
      */
-    front(entry, L) {
+    front(entry, L) { return slice.drain(this.frontSteps(entry, L)); }
+
+    /** front() as steps (a generator, band by band; slice.js runs it); returns the front or null */
+    *frontSteps(entry, L) {
         if (!entry || !L.cover || !(L.cover.size > 0)) return null;
         const key = entry.id + '|' + L.key + '|front';
         const hit = this.scenes.get(key);
         if (hit) { this.scenes.delete(key); this.scenes.set(key, hit); return hit; }
         this.built++;
-        const full = this.scene(entry, L), w = L.w, h = L.h, sk = entry.id + '|' + L.key;
+        const full = yield* this.sceneSteps(entry, L), w = L.w, h = L.h, sk = entry.id + '|' + L.key;
         let bg = this.bgs.get(sk);
         this.bgs.delete(sk);
-        if (!bg) bg = this._coverScene(entry, Object.assign({}, L, { cover: null, disc: null, shadow: null }));
+        if (!bg) bg = yield* this._coverScene(entry, Object.assign({}, L, { cover: null, disc: null, shadow: null }));
         const c = L.cover, dk = L.disc, sh = L.shadow, F = L.fade;
         // where to look: the cover (and the shadow's reach round it), the record, the fade
         const m = sh ? (sh.blur || 0) * 1.5 + Math.abs(sh.dy || 0) + 2 : 2;
@@ -180,22 +211,10 @@ class Covers {
         x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1));
         const fw = x1 - x0, fh = y1 - y0;
         if (fw <= 0 || fh <= 0) return null;
-        const out = new Uint8Array(fw * fh * 4), fd = full.data, bd = bg.data;
-        for (let y = y0; y < y1; y++) {
-            for (let x = x0; x < x1; x++) {
-                const o = (y * w + x) * 4;
-                let cov = 0;
-                if (F) {
-                    if (x >= c.x && y >= c.y && y < c.y + c.size) { let t = (x + 0.5 - F.x0) / (F.x1 - F.x0); t = t < 0 ? 0 : t > 1 ? 1 : t; cov = t * t * (3 - 2 * t); }
-                } else cov = I.rrCoverage(x + 0.5, y + 0.5, c.x, c.y, c.size, c.size, c.r || 0);
-                if (dk) { const d = Math.sqrt((x + 0.5 - dk.cx) * (x + 0.5 - dk.cx) + (y + 0.5 - dk.cy) * (y + 0.5 - dk.cy)); cov = Math.max(cov, Math.min(1, Math.max(0, dk.r - d + 0.5))); }
-                // outside the cover: the shadow's share (how much darker the scene is than the background there)
-                const lf = F ? 1 : Math.min(1, (fd[o] + fd[o + 1] + fd[o + 2] + 3) / (bd[o] + bd[o + 1] + bd[o + 2] + 3));
-                const a = 1 - (1 - cov) * lf;
-                if (a < 1 / 255) continue;
-                const q = ((y - y0) * fw + (x - x0)) * 4;
-                out[q] = Math.round(fd[o] * a); out[q + 1] = Math.round(fd[o + 1] * a); out[q + 2] = Math.round(fd[o + 2] * a); out[q + 3] = Math.round(a * 255);
-            }
+        const out = new Uint8Array(fw * fh * 4), R = { x0, y0, x1, fw, w, c, dk, F, fd: full.data, bd: bg.data, out };
+        for (let ya = y0; ya < y1; ya += BAND) {
+            frontRows(R, ya, Math.min(y1, ya + BAND));
+            yield;
         }
         const fr = { x: x0, y: y0, w: fw, h: fh, data: out };
         this.scenes.set(key, fr);
@@ -203,24 +222,58 @@ class Covers {
         return fr;
     }
 
-    _neutralScene(L) {
-        const bg = L.bg === 'solid' && L.bgColor ? I.create(L.w, L.h, L.bgColor) : I.vgradient(L.w, L.h, NEUTRAL_TOP, NEUTRAL_BOTTOM);
-        I.vignette(bg, num(L.vignette, 0));
-        const c = L.cover;
-        if (c && c.size > 0) {
-            this._shadow(bg, c, L.shadow);
-            I.paste(bg, I.vgradient(c.size, c.size, PLACEHOLDER_TOP, PLACEHOLDER_BOTTOM), c.x, c.y, c.r || 0);
+    *_neutralScene(L) {
+        const solid = L.bg === 'solid' && L.bgColor;
+        const bg = I.create(L.w, L.h, solid ? L.bgColor : null), vig = num(L.vignette, 0), c = L.cover, sh = L.shadow;
+        const ph = c && c.size > 0 ? I.vgradient(c.size, c.size, PLACEHOLDER_TOP, PLACEHOLDER_BOTTOM) : null;
+        yield;
+        for (let y0 = 0; y0 < bg.h; y0 += BAND) {
+            const y1 = Math.min(bg.h, y0 + BAND);
+            if (!solid) I.vgradientRows(bg, NEUTRAL_TOP, NEUTRAL_BOTTOM, y0, y1);
+            I.vignette(bg, vig, y0, y1);
+            if (ph) {
+                if (sh && sh.alpha > 0) I.shadow(bg, c.x, c.y + (sh.dy || 0), c.size, c.r || 0, sh.blur || 0, sh.alpha, y0, y1);
+                I.paste(bg, ph, c.x, c.y, c.r || 0, y0, y1);
+            }
+            yield;
         }
         return bg;
     }
 
-    _shadow(bg, c, sh) {
-        if (!sh || !(sh.alpha > 0)) return;
-        I.shadow(bg, c.x, c.y + (sh.dy || 0), c.size, c.r || 0, sh.blur || 0, sh.alpha);
-    }
-
     stats() {
         return { entries: this.entries.size, scenes: this.scenes.size, lastError: this.lastError, lastDecodeMs: this.lastDecodeMs };
+    }
+}
+
+/** src (square) at n x n as resize() gives it, in bands (a generator); src itself when it has that size */
+function* scaled(src, n) {
+    if (src.w === n && src.h === n) return src;
+    const pl = I.fillCoverPlan(src, n, n), out = { w: n, h: n, data: new Uint8Array(n * n * 4) };
+    for (let y0 = 0; y0 < n; y0 += 2 * BAND) {
+        I.fillCoverRows(pl, out, y0, Math.min(n, y0 + 2 * BAND));
+        yield;
+    }
+    return out;
+}
+
+/** rows [ya, yb) of a front (cover.js front: the loop is here, in a plain function, which Node 8 optimises) */
+function frontRows(R, ya, yb) {
+    const x0 = R.x0, y0 = R.y0, x1 = R.x1, fw = R.fw, w = R.w, c = R.c, dk = R.dk, F = R.F, fd = R.fd, bd = R.bd, out = R.out;
+    for (let y = ya; y < yb; y++) {
+        for (let x = x0; x < x1; x++) {
+            const o = (y * w + x) * 4;
+            let cov = 0;
+            if (F) {
+                if (x >= c.x && y >= c.y && y < c.y + c.size) { let t = (x + 0.5 - F.x0) / (F.x1 - F.x0); t = t < 0 ? 0 : t > 1 ? 1 : t; cov = t * t * (3 - 2 * t); }
+            } else cov = I.rrCoverage(x + 0.5, y + 0.5, c.x, c.y, c.size, c.size, c.r || 0);
+            if (dk) { const d = Math.sqrt((x + 0.5 - dk.cx) * (x + 0.5 - dk.cx) + (y + 0.5 - dk.cy) * (y + 0.5 - dk.cy)); cov = Math.max(cov, Math.min(1, Math.max(0, dk.r - d + 0.5))); }
+            // outside the cover: the shadow's share (how much darker the scene is than the background there)
+            const lf = F ? 1 : Math.min(1, (fd[o] + fd[o + 1] + fd[o + 2] + 3) / (bd[o] + bd[o + 1] + bd[o + 2] + 3));
+            const a = 1 - (1 - cov) * lf;
+            if (a < 1 / 255) continue;
+            const q = ((y - y0) * fw + (x - x0)) * 4;
+            out[q] = Math.round(fd[o] * a); out[q + 1] = Math.round(fd[o + 1] * a); out[q + 2] = Math.round(fd[o + 2] * a); out[q + 3] = Math.round(a * 255);
+        }
     }
 }
 

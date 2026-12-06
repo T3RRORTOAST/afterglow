@@ -170,4 +170,18 @@ function write(dir, src, fsMod, now) {
     });
 }
 
-module.exports = { nodeStart, pages, text, write, stamp, headFormat, NAMES, ROWS };
+/**
+ * The probe's catalog summary kept in the data folder (probe.js scanCatalog: { load(cb), save(obj) }); probe.js
+ * itself only reads. A missing or broken file loads as null; saving goes via a .tmp file and a rename.
+ */
+function catalogCache(dir, fsMod) {
+    const fs = fsMod || require('fs');
+    if (!dir) return null;
+    const f = path.join(dir, 'catalog-summary.json');
+    return {
+        load(cb) { fs.readFile(f, 'utf8', (e, t) => { let v = null; try { v = e ? null : JSON.parse(t); } catch (e2) { v = null; } cb(v); }); },
+        save(obj) { const tmp = f + '.tmp'; fs.writeFile(tmp, JSON.stringify(obj), (e) => { if (!e) fs.rename(tmp, f, () => {}); }); },
+    };
+}
+
+module.exports = { nodeStart, pages, text, write, stamp, headFormat, catalogCache, NAMES, ROWS };
