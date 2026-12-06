@@ -338,9 +338,9 @@ test('probe: Zusammenfassung des Katalogs in der Datei, beim nächsten Start ohn
     const dir = fs.mkdtempSync(path.join(TMP, 'catcache-'));
     const cat = path.join(dir, 'cat.json'), cache = path.join(dir, 'catalog-summary.json');
     fs.writeFileSync(cat, fs.readFileSync(CAT));
-    const fresh = () => { delete require.cache[require.resolve('../apps/gs_nowplaying/probe')]; return require('../apps/gs_nowplaying/probe'); };
-    const fc = require('../apps/gs_nowplaying/report').catalogCache(dir);
-    assert.strictEqual(require('../apps/gs_nowplaying/report').catalogCache(null), null);
+    const fresh = () => { delete require.cache[require.resolve('../apps/afterglow/probe')]; return require('../apps/afterglow/probe'); };
+    const fc = require('../apps/afterglow/report').catalogCache(dir);
+    assert.strictEqual(require('../apps/afterglow/report').catalogCache(null), null);
     const a = await fresh().scanCatalog(cat, fc);
     assert.ok(!a.error && a.total > 0);
     for (let i = 0; i < 50 && !fs.existsSync(cache); i++) await new Promise((r) => setTimeout(r, 10));

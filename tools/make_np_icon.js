@@ -1,7 +1,7 @@
 'use strict';
 /*
- * Afterglow (gs_nowplaying) app icon, drawn at 4x with the kit's canvas, then scaled down (ffmpeg lanczos) to 140 x 140.
- *   node tools/make_np_icon.js . big.png && ffmpeg -i big.png -vf scale=140:140:flags=lanczos apps/gs_nowplaying/icon.png
+ * Afterglow (afterglow) app icon, drawn at 4x with the kit's canvas, then scaled down (ffmpeg lanczos) to 140 x 140.
+ *   node tools/make_np_icon.js . big.png && ffmpeg -i big.png -vf scale=140:140:flags=lanczos apps/afterglow/icon.png
  * Family of gs_ambient's icon: a dark round glass face with a glowing colour ring; here the ring is the
  * song's progress in cover colours (the glow), inside a small album cover with level bars.
  */

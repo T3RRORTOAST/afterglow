@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.6.5-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.6.6-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -274,7 +274,7 @@ HMI's settings list, without a title of its own (`"settingsTitle": ""`).
 ## Structure
 
 ```
-apps/gs_nowplaying/
+apps/afterglow/
   main.js     ties everything together: sources, control, covers, full screen, glow, language, diagnosis, controller
   players.js  MediaPlayer per source: title, time, state, cover file; buttons and seeking
   media.js    model: MediaPlayer first, else HmiMediaState (meta.js: reading fields, chunks.js: cover chunks)
@@ -345,13 +345,13 @@ node test/make_fixtures.js
 Makes the test covers again (needs `sips` on macOS).
 
 ```bash
-node kit/tools/emu.js gs_nowplaying
+node kit/tools/emu.js afterglow
 ```
 
 Emulator at http://localhost:8077, with demo songs.
 
 ```bash
-python3 kit/tools/build.py gs_nowplaying --preview-only
+python3 kit/tools/build.py afterglow --preview-only
 ```
 
 Offline preview of the package, without the SDK.
@@ -365,8 +365,8 @@ and only downloads the app folder, `kit/tools/build.py` and the paths under `"sh
 emulator, renderer sources and previews stay on GitHub. The installed package only carries what the app loads
 (`"package"` in `app.json`, about 1.4 MB). `node test/run.js store_build` replays this.
 
-Until 0.6.4 the app was called *Now Playing*. Since 0.6.5 it is *Afterglow* in the Store and the app menu; the app id
-stays `gs_nowplaying`, so an installed copy simply updates.
+Until 0.6.4 the app was called *Now Playing* (id `afterglow`). Since 0.6.6 its id and folder are `afterglow`: the
+Store offers it as a new app. Install Afterglow once and remove the old copy; the settings start from their defaults.
 
 No BMW SDK in the repo: `oap-sdk/` is ignored; the head unit puts its donor app's SDK there.
 
@@ -377,12 +377,12 @@ than 2.1.11).
 ## Origin and licences
 
 - Kit: © cauliflowermossgrape et al., MIT (`LICENSE`).
-- `apps/gs_nowplaying/jpeg_decoder.js`: jpeg-js 0.4.4, BSD-3-Clause, with one line changed for Node 8. It sits at the
+- `apps/afterglow/jpeg_decoder.js`: jpeg-js 0.4.4, BSD-3-Clause, with one line changed for Node 8. It sits at the
   top of the app folder because `build.py` packs subfolders into `.pack` files (a `require` into one would miss in the
   car).
 - Fonts `np_*`: baked from the Ubuntu font family (Ubuntu Font Licence 1.0, https://ubuntu.com/legal/font-licence).
 - `probe.js` takes parts of arefahmad/idrive7-apps (MIT). Origin and all licence texts are in
-  `apps/gs_nowplaying/NOTICE`; the file goes into the package.
+  `apps/afterglow/NOTICE`; the file goes into the package.
 - How the cover chunks are put together is written independently. The field names of `HmiMediaState` come from the
   public app "Cockpit Plus" (GPL-3.0), whose code was not taken.
 - The way the HMI language is read (`HMIContext.currentDisplayLanguage`) follows robertn_store; no code was taken.

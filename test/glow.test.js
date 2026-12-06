@@ -168,7 +168,7 @@ test('Überblendung: Kerne übereinander, Schatten von alt nach neu - nicht dopp
         if (w[i] === OP.ALPHA) a = f32[i + 1];
         if (w[i] === OP.IMAGE && w[i + 1] >= 8813) seen.push([w[i + 1], Math.round(a * 1000) / 1000]);
     }
-    const e = Math.round(P.ease ? P.ease(k) * 1000 : require('../apps/gs_nowplaying/fmt').ease(k) * 1000) / 1000;
+    const e = Math.round(P.ease ? P.ease(k) * 1000 : require('../apps/afterglow/fmt').ease(k) * 1000) / 1000;
     assert.deepStrictEqual(seen, [[8815, Math.round((1 - e) * 1000) / 1000], [8816, 1], [8813, e], [8814, e]], JSON.stringify(seen));
     // what that gives in a shadow pixel (see-through a, premultiplied p / c over the glow g), against one shadow
     const sh = 0.5, p = 0.05, c = 0.1, g = 0.8;
@@ -248,7 +248,7 @@ test('lang: Englisch als Standard, Deutsch für DEUTSCH, Einstellungen übersetz
     assert.strictEqual(lang.fromHmi(7), null, 'a number says nothing');
     assert.strictEqual(lang.fromHmi(''), null);
     assert.strictEqual(lang.fromHmi({ value: 'DEUTSCH' }), 'de');
-    const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'gs_nowplaying', 'app.json'), 'utf8')).settings;
+    const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'afterglow', 'app.json'), 'utf8')).settings;
     assert.ok(lang.set('de'));
     assert.ok(!lang.set('de'));
     lang.localize(schema);
@@ -259,7 +259,7 @@ test('lang: Englisch als Standard, Deutsch für DEUTSCH, Einstellungen übersetz
     assert.strictEqual(lang.t('{t} left', { t: '2:36' }), 'noch 2:36');
     assert.strictEqual(lang.t('NOW PLAYING'), 'LÄUFT GERADE');
     // every setting text (app.json, English) has its German word; the language names stay as they are
-    const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'gs_nowplaying', 'app.json'), 'utf8')).settings;
+    const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'afterglow', 'app.json'), 'utf8')).settings;
     en.filter((s) => !s.hidden).forEach((s) => [s.label, s.section].filter(Boolean).concat((s.options || []).map((o) => o[1])).forEach((txt) => {
         if (txt === 'Deutsch' || txt === 'English') return;
         assert.ok(Object.prototype.hasOwnProperty.call(lang.DE, txt), 'German for: ' + txt);
@@ -270,7 +270,7 @@ test('lang: Englisch als Standard, Deutsch für DEUTSCH, Einstellungen übersetz
 });
 
 test('app.json: Glow-Einstellungen, Sprache, deutsche HMI-Texte für de_DE', () => {
-    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'gs_nowplaying', 'app.json'), 'utf8'));
+    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'afterglow', 'app.json'), 'utf8'));
     const S = (k) => spec.settings.find((s) => s.key === k);
     assert.deepStrictEqual(S('glow').options.map((o) => o[0]), ['off', 'calm', 'lively']);
     assert.deepStrictEqual(S('glowFps').options.map((o) => o[0]), ['60', '30']);
@@ -291,7 +291,7 @@ test('app.json: Glow-Einstellungen, Sprache, deutsche HMI-Texte für de_DE', () 
 test('Einstellungsblatt: Abschnitte über der ersten angebotenen Zeile, Version unter der Liste, eigene Farben', () => {
     const { listSheet } = require(path.join(__dirname, '..', 'kit', 'runtime', 'sheet.js'));
     const { Recorder } = require(path.join(__dirname, '..', 'kit', 'runtime', 'record.js'));
-    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'gs_nowplaying', 'app.json'), 'utf8'));
+    const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'apps', 'afterglow', 'app.json'), 'utf8'));
     const schema = spec.settings, values = {};
     schema.forEach((s) => { values[s.key] = s.default; });
     const settings = {

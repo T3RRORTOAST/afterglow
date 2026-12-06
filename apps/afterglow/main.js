@@ -1,6 +1,6 @@
 'use strict';
 /**
- * gs_nowplaying - shows the song the head unit plays (Bluetooth and whatever the HMI shows as media):
+ * afterglow - shows the song the head unit plays (Bluetooth and whatever the HMI shows as media):
  * a full-screen page (cover left, text and timeline right) with an idle mode for night drives. (The home-screen
  * tile is gone since 0.6.0: drawing and pushing it as a PNG every second cost the page 60-140 ms each time.)
  * Sources: BMW's MediaPlayer per source (players.js: Bluetooth, CarPlay, USB - title, time, state and the cover

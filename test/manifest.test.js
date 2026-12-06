@@ -9,7 +9,7 @@ const HMICTX = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';
 
 test('app.json: Kennung, Bildschirme, keine Kachel', () => {
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    assert.strictEqual(spec.id, 'gs_nowplaying');
+    assert.strictEqual(spec.id, 'afterglow');
     assert.strictEqual(spec.loggingId, 'OAB2');
     assert.strictEqual(spec.screens[0].name, 'PLAYER');
     assert.strictEqual(spec.screens[0].chrome, false);

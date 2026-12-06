@@ -10,7 +10,7 @@ const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 const { test, assert, ROOT } = require('./h');
 
-const ID = 'gs_nowplaying';
+const ID = 'afterglow';
 
 function hasPython() { try { execFileSync('python3', ['--version'], { stdio: 'ignore' }); return true; } catch (e) { return false; } }
 function published() {

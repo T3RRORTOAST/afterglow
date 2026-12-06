@@ -32,7 +32,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'np-fit-'));
 function fit(catalog) {
     const cat = path.join(TMP, 'cat' + Math.random().toString(36).slice(2) + '.json');
     if (catalog) fs.writeFileSync(cat, JSON.stringify(catalog));
-    const out = execFileSync(python, ['-c', PY, path.join(ROOT, 'kit', 'tools'), path.join(ROOT, 'apps', 'gs_nowplaying', 'app.json'), cat, JSON.stringify(OURS)],
+    const out = execFileSync(python, ['-c', PY, path.join(ROOT, 'kit', 'tools'), path.join(ROOT, 'apps', 'afterglow', 'app.json'), cat, JSON.stringify(OURS)],
         { cwd: TMP, encoding: 'utf8' });
     return JSON.parse(out.trim().split('\n').pop());
 }

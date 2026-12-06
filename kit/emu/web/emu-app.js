@@ -513,7 +513,7 @@ function pickOpen(i) {
  * it writes (spawn 2: the small one, drawn here from them); the app draws for them while this shows. A tap on a
  * tile opens the app's first screen as the HMI does ({t:'hmi', a:'open', spawnId}); "Installed Apps" the picker.
  * ASSUMED, not measured in a car: startWidget.size is the big tile's size in the display's px, 1:1 (the picture,
- * size x scale, shown scaled down by scale); the HMI crops about 5 % of each edge (gs_nowplaying's app.json); a small
+ * size x scale, shown scaled down by scale); the HMI crops about 5 % of each edge (afterglow's app.json); a small
  * tile is as wide and half as high, less the gap. Sizes in the screen's 1920 x 720 px. */
 const HM = { x: 160, y: 200, gap: 8, colGap: 24, crop: 0.05 };
 const HV = { focus: 0, shown: false, png: {}, cells: {}, src: null, srcSmall: null };

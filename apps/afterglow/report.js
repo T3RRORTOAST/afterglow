@@ -148,7 +148,7 @@ function write(dir, src, fsMod, now) {
             ps = pages(src, now, true);
             let brief = null;
             try { brief = src.probe && src.probe.brief ? src.probe.brief() : null; } catch (e) { brief = { error: String(e && e.message || e) }; }
-            json = JSON.stringify({ v: 1, app: 'gs_nowplaying', version: src.info.version, at: stamp(now),
+            json = JSON.stringify({ v: 1, app: 'afterglow', version: src.info.version, at: stamp(now),
                 pages: ps, probe: brief }, null, 1);
         } catch (e) {
             resolve({ ok: false, bytes: 0, error: String(e && e.message || e), at: now });

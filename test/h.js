@@ -1,5 +1,5 @@
 'use strict';
-// Test helpers for apps/gs_nowplaying. The app requires the kit as ./kit/... (where build.py puts it);
+// Test helpers for apps/afterglow. The app requires the kit as ./kit/... (where build.py puts it);
 // here that is kit/runtime. No SDK, vehicle or emulator needed.
 const assert = require('assert');
 const fs = require('fs');
@@ -7,7 +7,7 @@ const path = require('path');
 const Module = require('module');
 
 const ROOT = path.join(__dirname, '..');
-const APP = path.join(ROOT, 'apps', 'gs_nowplaying');
+const APP = path.join(ROOT, 'apps', 'afterglow');
 const KIT = path.join(ROOT, 'kit', 'runtime');
 
 if (!Module._npPatched) {

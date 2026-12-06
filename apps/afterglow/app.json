@@ -1,8 +1,8 @@
 {
-  "id": "gs_nowplaying",
+  "id": "afterglow",
   "title": "Afterglow",
   "description": "Your music, in colour. Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",

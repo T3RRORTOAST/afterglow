@@ -182,7 +182,7 @@ test('players: ohne Audio-Manager Pause und Weiter über die Tasten', async () =
 
 test('players.js: nur sendButtonEvent, setTime und setSinkMuteState, kein Setter, kein Schreiben', () => {
     const fs = require('fs'), path = require('path');
-    const src = fs.readFileSync(path.join(__dirname, '..', 'apps', 'gs_nowplaying', 'players.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'apps', 'afterglow', 'players.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     ['setValue', 'signals.set', 'writeFile', 'appendFile', 'unlink', 'rename', 'child_process', 'callMethod'].forEach((w) => assert.ok(src.indexOf(w) < 0, 'players.js uses ' + w));
     const methods = src.match(/'(sendButtonEvent|setTime|setSinkMuteState|setVolume|setMainSinkSoundProperty|connect|disconnect|setPlaybackSpeed|setCurrentItem\w*|playFile|setPlaylist|sendTouchEvent)'/g) || [];
     assert.deepStrictEqual(Array.from(new Set(methods)).sort(), ["'sendButtonEvent'", "'setSinkMuteState'", "'setTime'"]);
