@@ -42,7 +42,7 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime })[k], set: () => {}, onChange: () => {}, schema: [] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
         display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
@@ -749,4 +749,57 @@ test('main: Knöpfe ausgeblendet - keine Ziele, kein Ring, der Controller-Druck 
     ccu(st, 11, 1); ccu(st, 11, 0);
     assert.deepStrictEqual(controls(st), ['control: play (demo)', 'control: play (demo)']);
     assert.ok(uses(cv, [0, 0, 0, 222]), 'the title in the dark ink');
+}));
+
+test('main: Kurz erklärt beim ersten Start - Ecken markiert, Tipp schließt und merkt es, auf einer Marke öffnet die Seite', () => withTimers(async () => {
+    // a tap beside the marks (ctx.onTap): closed, remembered, no button pressed
+    let st = fakeCtx({ full: true, tour: true });
+    await impl.start(st.ctx);
+    await wait(250);
+    let cv = await frame(st);
+    assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['tour_diag', 'tour_ok', 'tour_settings'], 'only the tour takes taps');
+    // one language, the app's (here the default, English)
+    ['Quick tour', 'Settings', 'Diagnosis', 'Got it'].forEach((w) => assert.ok(cv.said.indexOf(w) >= 0, w));
+    ['Kurz erklärt', 'Einstellungen', 'Diagnose', 'Verstanden'].forEach((w) => assert.ok(cv.said.indexOf(w) < 0, 'no German: ' + w));
+    assert.ok(st.logs.indexOf('tour: shown') >= 0);
+    st.tapFn(800, 300);
+    assert.deepStrictEqual(st.sets, [['tourSeen', true]]);
+    assert.deepStrictEqual(controls(st), []);
+    cv = await frame(st);
+    assert.ok(cv.said.indexOf('Quick tour') < 0, 'gone');
+    assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['diag', 'next', 'play', 'prev', 'settings']);
+    // the settings mark: closed, and the settings open
+    st = fakeCtx({ full: true, tour: true });
+    await impl.start(st.ctx);
+    await wait(250);
+    cv = await frame(st);
+    let sheets = 0; st.ctx.sheet = () => { sheets++; return true; };
+    target(cv, 'tour_settings').run();
+    assert.strictEqual(sheets, 1, 'the settings open');
+    // the controller pushed up: closed, the settings; a press only closes
+    st = fakeCtx({ full: true, tour: true });
+    await impl.start(st.ctx);
+    await wait(250);
+    await frame(st);
+    ccu(st, 10); ccu(st, 10, 1);
+    assert.ok(st.logs.indexOf('tour: closed') >= 0);
+    ccu(st, 10, 0);
+    assert.deepStrictEqual(controls(st), [], 'the press that closed it presses nothing');
+    // seen once: never again
+    st = fakeCtx({ full: true });
+    await impl.start(st.ctx);
+    await wait(250);
+    cv = await frame(st);
+    assert.ok(cv.said.indexOf('Quick tour') < 0 && st.logs.indexOf('tour: shown') < 0);
+    // in German: German only
+    try {
+        st = fakeCtx({ full: true, tour: true, language: 'de' });
+        await impl.start(st.ctx);
+        await wait(250);
+        cv = await frame(st);
+        ['Kurz erklärt', 'Einstellungen', 'Diagnose', 'Verstanden', 'Hier tippen'].forEach((w) => assert.ok(cv.said.indexOf(w) >= 0, w));
+        ['Quick tour', 'Settings', 'Diagnosis', 'Got it'].forEach((w) => assert.ok(cv.said.indexOf(w) < 0, 'no English: ' + w));
+    } finally {
+        require(path.join(APP, 'lang.js')).set('en');      // (the language is the app's own state: back to the default)
+    }
 }));

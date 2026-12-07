@@ -39,6 +39,7 @@ const { ease } = require('./fmt');
 const { Hitch, watchGc } = require('./hitch');
 const lang = require('./lang');
 const I = require('./img');
+const tour = require('./tour');
 const { headFormat } = report;
 
 const W = 1600, H = 520;                         // the app's logical page (software path, DIAG)
@@ -273,7 +274,29 @@ mgu.run({
             ink: inkFor(e === undefined ? heldEntry : e), show: showOpts() });
         const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
         let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
-        settings.onChange((key, v) => { log.info('setting: ' + key + ' = ' + v); if (key === 'language') applyLang(); kick(); });
+        /*
+         * The quick tour (tour.js) over the player on the first start (hidden setting "tourSeen"): where the settings
+         * and the diagnosis are. Only on the renderer's full screen; a tap or the controller closes it (a tap on one
+         * of its two marks, or the controller pushed up, opens that page too).
+         */
+        let tourShown = false, tourDone = false;
+        const tourWanted = () => !tourDone && settings.get('tourSeen') !== true;
+        function closeTour(then) {
+            if (tourDone) return;
+            tourDone = true; tourShown = false;
+            settings.set('tourSeen', true);
+            log.info('tour: closed' + (then ? ' -> ' + then : ''));
+            player.input(Date.now());
+            if (then === 'settings') openSettings();
+            else if (then === 'diag') openDiag();
+            kick();
+        }
+        settings.onChange((key, v) => {
+            log.info('setting: ' + key + ' = ' + v);
+            if (key === 'language') applyLang();
+            if (key === 'tourSeen' && v === false) tourDone = false;     // (unset - the emulator's panel: the tour again)
+            kick();
+        });
         let full = false, grabbing = false, ccuT = 0;
         // each source keeps its own last state: both report the same knob, a change seen by one is not one for the other
         const ccuLast = {}, sigLast = {};
@@ -397,6 +420,10 @@ mgu.run({
         function onInput(ev, direct) {
             if (!ev.valid || !(ev.turn || ev.press || ev.release || ev.long || ev.tilt)) return;
             if (settingsOpen) return;                    // the settings list has the controller
+            if (tourShown) {                             // the quick tour: any use of the controller closes it (up: the settings)
+                if (ev.turn || ev.press || ev.long || ev.dir) closeTour(ev.dir === 'N' ? 'settings' : null);
+                return;
+            }
             const now = Date.now();
             let woke = player.input(now);
             if (!direct && woke) sigWokeAt = now;
@@ -512,7 +539,7 @@ mgu.run({
             },
         };
         // a tap elsewhere on the page wakes it
-        if (ctx.onTap) ctx.onTap(() => { player.input(Date.now()); ringOn = false; kick(); });
+        if (ctx.onTap) ctx.onTap(() => { if (tourShown) { closeTour(); return; } player.input(Date.now()); ringOn = false; kick(); });
         /*
          * Seeking: a finger put on the time bar of an awake page and dragged moves the knob (the time follows);
          * let go, the song goes there (the demo, or setTime on a MediaPlayer source; HmiMediaState alone: not). A finger on
@@ -536,7 +563,7 @@ mgu.run({
         if (ctx.onTouch) ctx.onTouch((phase, x, y) => {
             const now = Date.now();
             if (phase === 1) {
-                if (diagOn || settingsOpen || !grabbing || player.step(now).idle > 0) return false;
+                if (diagOn || settingsOpen || tourShown || !grabbing || player.step(now).idle > 0) return false;
                 const ms = barMs(x, y, true);
                 if (ms === null) return false;
                 player.input(now); ringOn = false;
@@ -610,7 +637,9 @@ mgu.run({
             const isFull = !!(pl && pl.full);
             if (isFull !== full) { full = isFull; log.info('player drawing: ' + (full ? 'GPU full screen' : 'software / standard')); }
             const now = Date.now();
-            player.setIdleEnabled(full && idleWanted() && !diagOn && !settingsOpen, now);
+            const touring = full && tourWanted() && !diagOn && !settingsOpen;
+            if (touring !== tourShown) { tourShown = touring; if (touring) log.info('tour: shown'); }
+            player.setIdleEnabled(full && idleWanted() && !diagOn && !settingsOpen && !touring, now);
             player.idleMs = idleAfterMs();
             const w = full ? pl.w : W, h = full ? pl.h : H;
             if (diagOn) { meter.active(false); return renderDiag(cv, pl, w, h, now); }
@@ -648,7 +677,15 @@ mgu.run({
             if (full) {
                 if (!sr || sr.w !== w || sr.h !== h) sr = new Recorder(w, h);
                 sr.reset();
-                P.draw(sr, LA, model, st, ids, actions, hl);
+                P.draw(sr, tourShown ? Object.assign({}, LA, { show: tour.UNDER }) : LA, model, st, ids, actions, hl);
+                if (tourShown) {
+                    // the quick tour over the page: its marks and "Got it" are the only targets (a tap elsewhere: ctx.onTap)
+                    sr.targets.length = 0;
+                    const T = tour.draw(sr, LA, { headY: HMI_HEAD_PX });
+                    sr.target(T.gear.x, T.gear.y, T.gear.w, T.gear.h, () => closeTour('settings'), 'tour_settings');
+                    sr.target(T.diag.x, T.diag.y, T.diag.w, T.diag.h, () => closeTour('diag'), 'tour_diag');
+                    sr.target(T.ok.x, T.ok.y, T.ok.w, T.ok.h, () => closeTour(), 'tour_ok');
+                }
                 cv.xf(1, 0, 0).append(sr).xf();
                 // the buttons as the page's targets, in the page's logical px (the kit hands taps on them to actions.press)
                 const s = pl.scale || 1, ox = pl.ox || 0, oy = pl.oy || 0;

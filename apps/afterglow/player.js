@@ -45,9 +45,11 @@ function layout(w, h, idle, opts) {
     const L = Object.assign({}, A, {
         key: (idle ? 'idle-' : 'awake-') + tag + w + 'x' + h,
         w, h, k, design: id, side: A.side || 'right', ink, show,
-        // invisible corners (no icon on the page): top right the diagnosis, top left the settings
-        diag: { x: w - 200 * k, y: 0, w: 200 * k, h: 140 * k },
-        gear: { x: 0, y: 0, w: 200 * k, h: 140 * k },
+        // invisible corners (no icon on the page): top right the diagnosis, top left the settings. The HMI's header
+        // strip (~100 px, its home button in the very corner) lies over their top: 0.6.9 makes them reach further
+        // down and in (180 x 240 instead of 140 x 200), so a finger finds them under it (the quick tour marks them)
+        diag: { x: w - 240 * k, y: 0, w: 240 * k, h: 180 * k },
+        gear: { x: 0, y: 0, w: 240 * k, h: 180 * k },
         hair: { y: h - 3 * k, h: 3 * k },
     });
     // the dark ink: the scene lightened (cover.js lift: towards white), no vignette; a design may say more (A.dark)

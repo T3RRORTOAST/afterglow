@@ -22,6 +22,15 @@ const DE = {
     '{t} left': 'noch {t}',
     // the settings sheet
     'Settings': 'Einstellungen',
+    // the quick tour (tour.js)
+    'Quick tour': 'Kurz erklärt',
+    'The two top corners are hidden buttons': 'Die beiden oberen Ecken sind unsichtbare Tasten',
+    'Diagnosis': 'Diagnose',
+    'Tap here': 'Hier tippen',
+    'or push the controller up': 'oder Controller nach oben drücken',
+    'or hold the controller for 1 s': 'oder Controller 1 s gedrückt halten',
+    'Got it': 'Verstanden',
+    'Tap anywhere or press the controller': 'Tippe irgendwo oder drücke den Controller',
     'Done': 'Fertig',
     'Back': 'Zurück',
     'Version': 'Version',

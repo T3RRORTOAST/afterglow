@@ -79,7 +79,7 @@ test('layout: Maße aus dem Plan, Schlüssel, Haarstrich', () => {
     assert.ok(A.buttons.prev < A.buttons.play && A.buttons.play < A.buttons.next);
     assert.strictEqual(A.buttons.next - A.buttons.play, A.buttons.play - A.buttons.prev);
     assert.strictEqual(A.buttons.r, 52);
-    assert.deepStrictEqual(A.diag, { x: 1720, y: 0, w: 200, h: 140 }); assert.deepStrictEqual(A.gear, { x: 0, y: 0, w: 200, h: 140 });
+    assert.deepStrictEqual(A.diag, { x: 1680, y: 0, w: 240, h: 180 }); assert.deepStrictEqual(A.gear, { x: 0, y: 0, w: 240, h: 180 });
     assert.deepStrictEqual(I.hair, { y: 717, h: 3 });
     assert.ok(A.hair && A.hair.h === 3, 'draw takes either layout');
     // the whole block stays inside the screen at the software size too

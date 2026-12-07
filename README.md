@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.6.8-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.6.9-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -200,6 +200,15 @@ There is no visible button for them on the page, so nothing gets in the way. The
   pushed left and the HMI's back arrow on the left do the same while the list is open.
 - **Tap the top-right corner** or **hold the controller pressed for 1 s**: diagnosis.
 
+Both corners reach 240 x 180 px into the page (since 0.6.9; 200 x 140 before): the HMI's header strip lies over
+their top ~100 px, its home button in the very corner, so a finger finds them just below it.
+
+**Quick tour** (since 0.6.9): on the first start a dark see-through layer over the player marks each of the two
+corners as a quarter circle out of the screen's corner (inside the corner's 240 x 180 px) and says, in the app's
+language (German or English, as the HMI), what they open. "Got it", a tap anywhere or
+the controller closes it for good (hidden setting `tourSeen`); a tap on a mark, or the controller pushed up, opens
+that page straight away. Only on the renderer's full screen.
+
 | Section | Setting | Values (default in bold) |
 |---|---|---|
 | Display | Design | **Classic** / Stage / Cinema / Ring / Vinyl / Wave / Night (black) / Colour field with dock |
@@ -305,6 +314,7 @@ apps/afterglow/
   glow.js     the glow: colours from the cover, cloud paths per mode, triangles per frame, its own clock
   hitch.js    stutter meter: renderer ticks, the app's answers, Node's garbage collections
   lang.js     English and German words, the HMI language, the settings' labels
+  tour.js     the quick tour on the first start (where the settings and the diagnosis are)
   player.js   full screen, idle mode, cross-fades, the glow layer
   designs.js  the eight designs' overlays (text, timeline, buttons)
   diag.js     draws the diagnosis in the full screen (page, paging, closing)
