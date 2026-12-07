@@ -312,6 +312,11 @@ test('Einstellungsblatt: Abschnitte über der ersten angebotenen Zeile, Version 
     assert.deepStrictEqual(g.filter((r) => r.section).map((r) => r.section), ['Colour', 'Show', 'Layout']);
     assert.deepStrictEqual(g.map((r) => r.label), ['Elements', 'Title', 'Artist', 'Album', 'Time line', 'Buttons', 'Button side']);
     assert.ok(g.slice(1, 6).every((r) => r.kind === 'toggle' && r.on));
+    const ink = schema.find((x) => x.key === 'ink');
+    assert.strictEqual(ink.default, 'auto', 'the elements by the cover by default');
+    assert.strictEqual(ink.reset, 1, 'cars that saved "light" with 0.6.7 get the new default once');
+    assert.ok(/const SHEET_THEME = \{ bg: '#000000'/.test(fs.readFileSync(path.join(__dirname, '..', 'apps', 'afterglow', 'main.js'), 'utf8')),
+        'the sheet black, as the HMI\'s back-arrow column over it');
     sh.focus = 2; sh.choose();                            // a switch: Artist off
     assert.strictEqual(values.showArtist, false);
     values.design = 'nacht';                              // Night: no ink (black on black), no album, no side

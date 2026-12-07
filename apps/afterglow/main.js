@@ -53,8 +53,10 @@ const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
 const STEP_MS = 500;                             // time step of frames that don't animate (same frame = not sent)
 const FLASH_MS = 150;                            // a pressed button lights up this long
 const LONG_MS = 1000;                            // a press held this long opens the diagnosis
-// the settings sheet's colours: calm, as the page (the kit's theme is the M red; the sections and texts in app.json)
-const SHEET_THEME = { bg: '#0b0c10', text: '#eceef2', dim: '#8a8f99', sel: '#4c7fd6', accent: '#4c7fd6' };
+// the settings sheet's colours: calm, as the page (the kit's theme is the M red; the sections and texts in app.json).
+// Black as the HMI's own back-arrow column at the left, which lies over the sheet (0.6.7 in the car: a dark grey
+// round it showed where that column ends)
+const SHEET_THEME = { bg: '#000000', text: '#eceef2', dim: '#8a8f99', sel: '#4c7fd6', accent: '#4c7fd6' };
 const HMI_HEAD_PX = 100;                         // the HMI's header strip over the full screen, screen px (with a margin)
 const SHEET_W = 1280;                            // the settings list's column (page px), centred: not across the whole wide screen
 const SETTINGS_TRIES = 10, SETTINGS_RETRY_MS = 150; // the settings sheet: tried again this often while the renderer isn't ready
@@ -258,7 +260,7 @@ mgu.run({
          * cover; for the scenes of a new cover its own, for the overlay the cover shown) - and what it draws (show…).
          */
         const inkFor = (e) => {
-            const v = settings.get('ink');
+            const v = settings.get('ink') || 'auto';     // (the default: by the cover)
             if (v === 'dark') return 'dark';
             if (v !== 'auto' || !e || !e.base) return 'light';
             if (e.luma === undefined) { const a = I.average(e.base); e.luma = 0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2]; }
@@ -695,7 +697,7 @@ mgu.run({
         const info = { version: spec.version || '?', startedAt, renderer, hitch: () => meter.rows(),
             mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
                 + ', Design ' + P.NAMES[Math.max(0, P.DESIGNS.indexOf(layoutOpts().design))] + (layoutOpts().side === 'left' ? ', Knöpfe links' : '')
-                + ', Elemente ' + ({ light: 'hell', dark: 'dunkel', auto: 'auto' }[settings.get('ink')] || 'hell')
+                + ', Elemente ' + ({ light: 'hell', dark: 'dunkel', auto: 'auto' }[settings.get('ink')] || 'auto')
                 + (Object.keys(showOpts()).filter((x) => !showOpts()[x]).length ? ' (aus: ' + Object.keys(showOpts()).filter((x) => !showOpts()[x]).join(', ') + ')' : '')
                 + ', Glow ' + (glowSetting() ? glowSetting() + ' ' + (String(settings.get('glowFps')) === '30' ? '30' : '60') + ' fps' + (glowCan() ? '' : ' (Renderer ohne Pixmap-Alpha: aus)') : 'aus')
                 + (ctx.display && ctx.display.gpuStats ? ', Renderer ' + ctx.display.gpuStats.fps + ' fps, ' + (ctx.display.gpuStats.avgUs / 1000).toFixed(1) + ' ms' : '')

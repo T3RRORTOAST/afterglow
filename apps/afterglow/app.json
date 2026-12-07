@@ -2,7 +2,7 @@
   "id": "afterglow",
   "title": "Afterglow",
   "description": "Your music, in colour. Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -129,8 +129,13 @@
       "group": "Customise player",
       "section": "Colour",
       "type": "choice",
-      "default": "light",
+      "default": "auto",
+      "reset": 1,
       "options": [
+        [
+          "auto",
+          "Automatic (by the cover)"
+        ],
         [
           "light",
           "Light (white)"
@@ -138,10 +143,6 @@
         [
           "dark",
           "Dark (black)"
-        ],
-        [
-          "auto",
-          "Automatic (by the cover)"
         ]
       ],
       "when": {
