@@ -462,8 +462,9 @@ function touch(m) {
                 toApp(msg(E.CLOSED, [])); c.visible = false; c.cache.show = msg(M.SHOW, [0]); state(c); connChanged();
             }
         }
-        // the HMI's own column (the app's surface leaves it see-through): home at the top, back below
-        const col = x < BACK_COL.w && y < BACK_COL.h;
+        // the HMI's own column (the app's surface leaves it see-through): home at the top, back below - unless the
+        // app claims the spot (as on the car: a claimed gesture never reaches the HMI; "column": "targets")
+        const col = !mine && x < BACK_COL.w && y < BACK_COL.h;
         if (col) {
             const a = y < BACK_COL.head ? 'home' : 'back';
             toChild({ t: 'hmi', a }); appLog('info', 'HMI: ' + a);
