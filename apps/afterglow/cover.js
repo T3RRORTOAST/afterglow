@@ -144,6 +144,7 @@ class Covers {
         let bg, solid = null, plan = null;
         if (L.bg === 'solid') {
             solid = L.bgColor || shade(I.average(entry.base), num(L.bgDark, 0.45));
+            if (num(L.lift, 0) > 0) solid = lighten(solid, L.lift);      // (the dark ink: a light plane)
             bg = I.create(w, h, solid);
         } else {
             plan = I.fillCoverPlan(entry.base, w, h);
@@ -155,14 +156,14 @@ class Covers {
         const plain = onBg ? { w: bg.w, h: bg.h, data: new Uint8Array(bg.data.length) } : null;
         if (plain) yield;
         const c = L.cover, dk = L.disc, sh = L.shadow, F = L.fade, fadeTo = solid || [0, 0, 0];
-        const bright = num(L.bright, 1), sat = num(L.sat, 1), vig = num(L.vignette, 0), bs = num(L.bottomShade, 0);
+        const bright = num(L.bright, 1), sat = num(L.sat, 1), vig = num(L.vignette, 0), bs = num(L.bottomShade, 0), lift = num(L.lift, 0);
         // the pictures pasted in, at their size once (not again for every band), scaled band by band too
         const s = entry.sharp;
         const img = c && c.size > 0 ? yield* scaled(s, c.size) : null;
         const label = dk && dk.lr > 0 ? yield* scaled(s, Math.round(dk.lr * 2)) : null;
         for (let y0 = 0; y0 < bg.h; y0 += BAND) {
             const y1 = Math.min(bg.h, y0 + BAND);
-            if (plan) { I.fillCoverRows(plan, bg, y0, y1); I.tone(bg, bright, sat, true, y0, y1); }
+            if (plan) { I.fillCoverRows(plan, bg, y0, y1); I.tone(bg, bright, sat, true, y0, y1); if (lift > 0) I.lift(bg, lift, y0, y1); }
             I.vignette(bg, vig, y0, y1);
             if (plain) I.copyRows(bg, plain, y0, y1);
             if (dk) I.disc(bg, dk.cx, dk.cy, dk.r, label, dk.lr, y0, y1);
@@ -307,6 +308,8 @@ function frontRows(R, ya, yb) {
 
 /** rgb times f (darker for f < 1) */
 function shade(rgb, f) { return rgb.map((v) => Math.max(0, Math.min(255, Math.round(v * f)))); }
+/** rgb towards white by a (0..1) */
+function lighten(rgb, a) { return rgb.map((v) => Math.max(0, Math.min(255, Math.round(v + (255 - v) * a)))); }
 function num(v, dflt) { return typeof v === 'number' && isFinite(v) ? v : dflt; }
 
 module.exports = { Covers };

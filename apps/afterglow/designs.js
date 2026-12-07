@@ -10,6 +10,10 @@
  * Measures are px of a 1920 x 720 page times k = h / 720; things on the right hang off w. The time line is
  * L.bar { x, y, w, h } (a finger on it seeks, player.js barHit) or, for the ring, L.ring { cx, cy, r, width }.
  * Only static drawing: nothing turns or moves but the time (the car's renderer draws a frame when something changes).
+ *
+ * The overlay's colours come from ink(L): light (white, as always) or dark (black, a little see-through; setting
+ * "ink", L.ink - the scene is then lightened, player.js). What is drawn at all: L.show { title, artist, album, time,
+ * buttons } (settings "show…"); a line left out leaves no gap, the others move up (L.text.anchor 'bottom': down).
  */
 const { fmtTime, fit, clamp } = require('./fmt');
 const { t: tr } = require('./lang');
@@ -35,6 +39,30 @@ const AMBER = [217, 164, 91, 255];
 const AMBER_TRACK = [233, 228, 218, 36];
 const KINO_DARK = [11, 6, 32];             // Kino: the colour the cover runs out into (a little of the cover's own)
 const ACCENT_KINO = [255, 159, 90, 255];
+
+/** the overlay's colours for L.ink: 'light' (white on the darkened cover) or 'dark' (black on the lightened one) */
+const INKS = {
+    light: {
+        text: WHITE, artist: DIM_ARTIST, album: DIM_ALBUM, times: DIM_TIMES, icon: ICON, track: TRACK, fill: WHITE,
+        knobShadow: KNOB_SHADOW, playBg: WHITE, playFg: PLAY_FG, focus: FOCUS, press: PRESS, pressPlay: PRESS_PLAY,
+        glass: GLASS, glassEdge: GLASS_EDGE, outline: OUTLINE, pill: [255, 255, 255, 204],
+        panel: [255, 255, 255, 36], panelEdge: [255, 255, 255, 51], dockArtist: [255, 255, 255, 204], dockTimes: [255, 255, 255, 191],
+        kinoTrack: [255, 255, 255, 38], kinoTimes: [255, 255, 255, 180], kinoPlayFg: [27, 11, 58, 255],
+    },
+    dark: {
+        text: [0, 0, 0, 222], artist: [0, 0, 0, 166], album: [0, 0, 0, 122], times: [0, 0, 0, 140], icon: [0, 0, 0, 205],
+        track: [0, 0, 0, 46], fill: [0, 0, 0, 210], knobShadow: [0, 0, 0, 34], playBg: [0, 0, 0, 196], playFg: [255, 255, 255, 245],
+        focus: [0, 0, 0, 205], press: [0, 0, 0, 40], pressPlay: [0, 0, 0, 46],
+        glass: [255, 255, 255, 84], glassEdge: [0, 0, 0, 26], outline: [0, 0, 0, 90], pill: [0, 0, 0, 190],
+        panel: [255, 255, 255, 84], panelEdge: [0, 0, 0, 26], dockArtist: [0, 0, 0, 175], dockTimes: [0, 0, 0, 150],
+        kinoTrack: [0, 0, 0, 38], kinoTimes: [0, 0, 0, 150], kinoPlayFg: [27, 11, 58, 255],
+    },
+};
+/** everything shown (L.show's default) */
+const ALL = { title: true, artist: true, album: true, time: true, buttons: true };
+
+function ink(L) { return INKS[L && L.ink === 'dark' ? 'dark' : 'light']; }
+function shows(L) { return (L && L.show) || ALL; }
 
 /* ---------- parts ---------- */
 
@@ -63,31 +91,50 @@ function wrap2(rec, s, size, font, maxW) {
     return [first, fit(w, words.slice(i).join(' '), maxW)];
 }
 
-/** Title (one or two lines), artist, album as L.text says; -> the y of the last line drawn */
+/**
+ * Title (one or two lines), artist, album as L.text says, those L.show leaves on; -> how far what comes under the
+ * text moves (a second title line: down; a line left out: up). A line left out takes its gap with it: the lines
+ * under it move up (L.text.anchor 'bottom': the lines over it move down, the text stays on what is under it).
+ */
 function texts(rec, L, model) {
-    const T = L.text;
-    let title = model.title, artist = model.artist;
-    if (!title) { title = artist; artist = ''; }
+    const T = L.text, C = ink(L), V = shows(L);
+    let title = V.title ? model.title : '', artist = V.artist ? model.artist : '';
+    const album = V.album ? model.album : '';
+    if (V.title && !title) { title = artist; artist = ''; }
     const al = T.align === 'right' ? 'right' : null;
-    let shift = 0;
-    if (T.titleLines === 2) {
-        const two = wrap2(rec, title, T.titleSize, T.titleFont || 'np_bold', T.maxW);
-        line(rec, two[0], T.x, T.titleY, T.titleSize, T.titleColor || WHITE, T.titleFont || 'np_bold', T.maxW, al);
-        if (two[1]) { line(rec, two[1], T.x, T.titleY + T.lineH, T.titleSize, T.titleColor || WHITE, T.titleFont || 'np_bold', T.maxW, al); shift = T.lineH; }
+    const hasAlbumLine = !T.albumInline && !!T.albumSize;
+    // the lines' gaps (baseline to baseline) and which of them are left out
+    const gTitle = T.artistY - T.titleY, gArtist = hasAlbumLine ? T.albumY - T.artistY : gTitle;
+    const onArtist = V.artist || (T.albumInline && V.album), onAlbum = hasAlbumLine && V.album;
+    let dTitle = 0, dArtist = 0, dAlbum = 0, after = 0;
+    if (T.anchor === 'bottom') {
+        if (hasAlbumLine && !onAlbum) { dTitle += gArtist; dArtist += gArtist; }
+        if (!onArtist) dTitle += gTitle;
     } else {
-        line(rec, title, T.x, T.titleY, T.titleSize, T.titleColor || WHITE, T.titleFont || 'np_bold', T.maxW, al);
+        if (!V.title) { dArtist -= gTitle; dAlbum -= gTitle; after -= gTitle; }
+        if (!onArtist) { dAlbum -= gArtist; after -= gArtist; }
+        if (hasAlbumLine && !onAlbum) after -= gArtist;
+    }
+    let shift = 0;
+    const tc = T.titleColor || C.text, tf = T.titleFont || 'np_bold';
+    if (title && T.titleLines === 2) {
+        const two = wrap2(rec, title, T.titleSize, tf, T.maxW);
+        line(rec, two[0], T.x, T.titleY + dTitle, T.titleSize, tc, tf, T.maxW, al);
+        if (two[1]) { line(rec, two[1], T.x, T.titleY + dTitle + T.lineH, T.titleSize, tc, tf, T.maxW, al); shift = T.lineH; }
+    } else if (title) {
+        line(rec, title, T.x, T.titleY + dTitle, T.titleSize, tc, tf, T.maxW, al);
     }
     let artistLine = artist;
-    if (T.albumInline && model.album) artistLine = artist ? artist + ' · ' + model.album : model.album;
-    line(rec, artistLine, T.x, T.artistY + shift, T.artistSize, T.artistColor || DIM_ARTIST, T.artistFont || 'np_label', T.maxW, al);
-    if (!T.albumInline && T.albumSize) line(rec, model.album, T.x, T.albumY + shift, T.albumSize, DIM_ALBUM, 'np_label', T.maxW, al);
-    return shift;
+    if (T.albumInline && album) artistLine = artist ? artist + ' · ' + album : album;
+    line(rec, artistLine, T.x, T.artistY + shift + dArtist, T.artistSize, T.artistColor || C.artist, T.artistFont || 'np_label', T.maxW, al);
+    if (hasAlbumLine) line(rec, album, T.x, T.albumY + shift + dAlbum, T.albumSize, C.album, 'np_label', T.maxW, al);
+    return shift + after;
 }
 
 function emptyText(rec, L, model) {
     const T = L.text;
     const msg = tr(model && model.iface === 'missing' ? 'No data' : 'Nothing playing');
-    line(rec, msg, T.x, T.titleY, T.titleSize, T.titleColor || WHITE, T.titleFont || 'np_bold', T.maxW, T.align === 'right' ? 'right' : null);
+    line(rec, msg, T.x, T.titleY, T.titleSize, T.titleColor || ink(L).text, T.titleFont || 'np_bold', T.maxW, T.align === 'right' ? 'right' : null);
 }
 
 /** Skip-back / skip-forward: a triangle and a bar, dir -1 (back) or 1 (forward). */
@@ -128,31 +175,32 @@ function playButton(rec, cx, cy, r, playing, k, st) {
 /** The controller's ring round button key, and the highlight of one just pressed. */
 function highlight(rec, L, hl, under) {
     if (!hl) return;
-    const B = L.buttons, k = L.k, r = B.r;
+    const B = L.buttons, k = L.k, r = B.r, C = ink(L);
     const cx = (key) => (key === 'prev' ? B.prev : key === 'play' ? B.play : key === 'next' ? B.next : null);
     if (under) {
         const x = cx(hl.pressed);
         if (x === null) return;
-        if (hl.pressed === 'play') rec.circle(x, B.y, r + 12 * k, PRESS_PLAY);
-        else rec.circle(x, B.y, B.skipR || r, PRESS);
+        if (hl.pressed === 'play') rec.circle(x, B.y, r + 12 * k, C.pressPlay);
+        else rec.circle(x, B.y, B.skipR || r, C.press);
         return;
     }
     const x = cx(hl.focus);
     if (x === null) return;
     const g = (hl.focus === 'play' ? 8 : 4) * k, rr = (hl.focus === 'play' ? r : B.skipR || r) + g;
-    rec.strokeRoundRect(x - rr, B.y - rr, 2 * rr, 2 * rr, rr, 3 * k, FOCUS);
+    rec.strokeRoundRect(x - rr, B.y - rr, 2 * rr, 2 * rr, rr, 3 * k, C.focus);
 }
 
 /** ⏮ ⏯ ⏭ as L.buttons and L.btn ({ icon, play: playButton's style, skipRing: a circle round ⏮ ⏭ }) say. */
 function buttons(rec, L, model, hl) {
-    const B = L.buttons, k = L.k, S = L.btn || {};
+    const B = L.buttons, k = L.k, S = L.btn || {}, C = ink(L);
+    const play = Object.assign({ bg: C.playBg, fg: C.playFg }, S.play);
     highlight(rec, L, hl, true);
     if (S.skipRing) {
         [B.prev, B.next].forEach((x) => rec.strokeRoundRect(x - B.skipR, B.y - B.skipR, 2 * B.skipR, 2 * B.skipR, B.skipR, 2 * k, S.skipRing));
     }
-    skipIcon(rec, B.prev, B.y, B.icon, -1, S.icon);
-    playButton(rec, B.play, B.y, B.r, !!(model && model.hasTrack && !model.paused), k, S.play);
-    skipIcon(rec, B.next, B.y, B.icon, 1, S.icon);
+    skipIcon(rec, B.prev, B.y, B.icon, -1, S.icon || C.icon);
+    playButton(rec, B.play, B.y, B.r, !!(model && model.hasTrack && !model.paused), k, play);
+    skipIcon(rec, B.next, B.y, B.icon, 1, S.icon || C.icon);
     highlight(rec, L, hl, false);
 }
 
@@ -167,12 +215,12 @@ function times(model) {
 function timeLabels(rec, L, model, scrub) {
     const Tm = L.times, t = times(model);
     if (!Tm) return;
-    const o = { font: 'np_label', literal: true }, c = Tm.color || DIM_TIMES;
+    const C = ink(L), o = { font: 'np_label', literal: true }, c = Tm.color || C.times;
     if (Tm.mode === 'combined') {
-        if (t.el !== null && t.tot !== null) rec.text(fmtTime(t.el) + ' / ' + fmtTime(t.tot), Tm.x1, Tm.y, Tm.size, scrub ? WHITE : c, { font: 'np_label', literal: true, align: 'right' });
+        if (t.el !== null && t.tot !== null) rec.text(fmtTime(t.el) + ' / ' + fmtTime(t.tot), Tm.x1, Tm.y, Tm.size, scrub ? C.text : c, { font: 'np_label', literal: true, align: 'right' });
         return;
     }
-    if (t.el !== null) rec.text(fmtTime(t.el), Tm.x0, Tm.y, Tm.size, scrub ? WHITE : c, o);
+    if (t.el !== null) rec.text(fmtTime(t.el), Tm.x0, Tm.y, Tm.size, scrub ? C.text : c, o);
     if (t.tot !== null) {
         const right = Tm.mode === 'remain' && t.el !== null ? '-' + fmtTime(Math.max(0, t.tot - t.el)) : fmtTime(t.tot);
         rec.text(right, Tm.x1, Tm.y, Tm.size, c, { font: 'np_label', literal: true, align: 'right' });
@@ -181,8 +229,8 @@ function timeLabels(rec, L, model, scrub) {
 
 /** A straight time line: L.bar, L.track { kind: 'knob' | 'line' | 'edge', fill, track } */
 function straightBar(rec, L, model, scrub) {
-    const b = L.bar, k = L.k, S = L.track || {}, t = times(model);
-    const fill = S.fill || WHITE, track = S.track || TRACK, r = S.kind === 'edge' ? 0 : b.h / 2;
+    const b = L.bar, k = L.k, S = L.track || {}, t = times(model), C = ink(L);
+    const fill = S.fill || C.fill, track = S.track || C.track, r = S.kind === 'edge' ? 0 : b.h / 2;
     if (S.kind === 'edge') rec.fillRect(b.x, b.y, b.w, b.h, track);
     else rec.roundRect(b.x, b.y, b.w, b.h, r, track);
     if (t.f === null) return;
@@ -194,18 +242,18 @@ function straightBar(rec, L, model, scrub) {
     if (S.kind === 'knob' || scrub) {
         const kx = b.x + fx, ky = b.y + b.h / 2;
         const kr = (L.knobR || 12 * k) * (scrub ? 1.6 : 1);
-        rec.circle(kx, ky + 1 * k, kr + 2 * k, KNOB_SHADOW);
-        rec.circle(kx, ky, kr, fill === WHITE ? WHITE : fill);
+        rec.circle(kx, ky + 1 * k, kr + 2 * k, C.knobShadow);
+        rec.circle(kx, ky, kr, fill);
     }
 }
 
 /** Dots along L.bar: played white, the rest dim; a dragged finger shows a bigger dot. */
 function dotBar(rec, L, model, scrub) {
-    const b = L.bar, n = L.track.n, t = times(model), step = b.w / n, r = Math.min(b.h, step * 0.6) / 2;
+    const b = L.bar, n = L.track.n, t = times(model), step = b.w / n, r = Math.min(b.h, step * 0.6) / 2, C = ink(L);
     const on = t.f === null ? -1 : Math.round(t.f * n);
     for (let i = 0; i < n; i++) {
         const cx = b.x + step * (i + 0.5), cy = b.y + b.h / 2;
-        rec.circle(cx, cy, scrub && i === on ? r * 1.8 : r, i < on ? WHITE : TRACK);
+        rec.circle(cx, cy, scrub && i === on ? r * 1.8 : r, i < on ? C.fill : C.track);
     }
 }
 
@@ -220,27 +268,27 @@ function seed(model) {
 /** Bars like a sound wave along L.bar (decoration: the app does not hear the music). */
 function waveBar(rec, L, model, scrub) {
     const b = L.bar, n = L.track.n, t = times(model), gap = b.w / n * 0.38, bw = b.w / n - gap;
-    const on = t.f === null ? -1 : t.f * n, s = seed(model) * 6.28;
+    const on = t.f === null ? -1 : t.f * n, s = seed(model) * 6.28, C = ink(L);
     const mid = b.y + b.h / 2;
     for (let i = 0; i < n; i++) {
         const v = Math.abs(Math.sin(i * 0.37 + s) * Math.cos(i * 0.11 + 1 + s)) * 0.82 + 0.18;
         const hh = Math.max(bw, b.h * v);
-        rec.roundRect(b.x + i * (bw + gap), mid - hh / 2, bw, hh, bw / 2, i < on ? WHITE : TRACK);
+        rec.roundRect(b.x + i * (bw + gap), mid - hh / 2, bw, hh, bw / 2, i < on ? C.fill : C.track);
     }
-    if (scrub && on >= 0) rec.roundRect(b.x + on * (bw + gap) - 1.5 * L.k, b.y - 6 * L.k, 3 * L.k, b.h + 12 * L.k, 1.5 * L.k, WHITE);
+    if (scrub && on >= 0) rec.roundRect(b.x + on * (bw + gap) - 1.5 * L.k, b.y - 6 * L.k, 3 * L.k, b.h + 12 * L.k, 1.5 * L.k, C.fill);
 }
 
 /** The ring round the cover: L.ring { cx, cy, r, width }, from 12 o'clock clockwise, a knob at the end. */
 function ringBar(rec, L, model, scrub) {
-    const R = L.ring, k = L.k, t = times(model), w = R.width;
-    rec.arc(R.cx, R.cy, R.r - w / 2, R.r + w / 2, 0, 360, TRACK);
+    const R = L.ring, k = L.k, t = times(model), w = R.width, C = ink(L);
+    rec.arc(R.cx, R.cy, R.r - w / 2, R.r + w / 2, 0, 360, C.track);
     if (t.f === null) return;
     const a = 360 * t.f;
-    if (a > 0.5) rec.arc(R.cx, R.cy, R.r - w / 2, R.r + w / 2, 0, a, WHITE, { round: true });
+    if (a > 0.5) rec.arc(R.cx, R.cy, R.r - w / 2, R.r + w / 2, 0, a, C.fill, { round: true });
     const rad = a * Math.PI / 180, kx = R.cx + R.r * Math.sin(rad), ky = R.cy - R.r * Math.cos(rad);
     const kr = (scrub ? 1.6 : 1) * 11 * k;
-    rec.circle(kx, ky + 1 * k, kr + 2 * k, KNOB_SHADOW);
-    rec.circle(kx, ky, kr, WHITE);
+    rec.circle(kx, ky + 1 * k, kr + 2 * k, C.knobShadow);
+    rec.circle(kx, ky, kr, C.fill);
 }
 
 function timeline(rec, L, model, scrub) {
@@ -254,11 +302,12 @@ function timeline(rec, L, model, scrub) {
 
 /** The usual overlay: text, time line, buttons (each design adds its own before or after). */
 function standard(rec, L, model, hl) {
+    const V = shows(L);
     if (model && model.hasTrack) {
         texts(rec, L, model);
-        timeline(rec, L, model, !!(hl && hl.scrub));
+        if (V.time) timeline(rec, L, model, !!(hl && hl.scrub));
     } else emptyText(rec, L, model);
-    buttons(rec, L, model, hl);
+    if (V.buttons) buttons(rec, L, model, hl);
 }
 
 /** three buttons in a row from x0 (prev's centre): play's edge 2 x gap right of prev's icon, next as far again */
@@ -289,7 +338,7 @@ D.klassik = {
             bright: 0.5, sat: 1.5, vignette: 0.45, bottomShade: 0,
             cover: { x: left ? w - 192 * k - 536 * k : 192 * k, y: (h - 536 * k) / 2, size: 536 * k, r: 20 * k },
             shadow: { dy: 40 * k, blur: 100 * k, alpha: 0.6 },
-            text: { x: tx, maxW, titleY, artistY, albumY, titleSize: 52 * k, artistSize: 30 * k, albumSize: 24 * k },
+            text: { x: tx, maxW, titleY, artistY, albumY, titleSize: 52 * k, artistSize: 30 * k, albumSize: 24 * k, anchor: 'bottom' },
             bar, knobR: 12 * k, track: { kind: 'knob' },
             timesY, timesSize: 22 * k,
             times: { y: timesY, size: 22 * k, x0: tx, x1: tx + maxW, mode: 'both' },
@@ -323,8 +372,8 @@ D.buehne = {
 /** 3 · Kino: the cover large on the right, running out into the dark; big title; the time along the bottom edge. */
 D.kino = {
     name: 'Cinema',
-    layout(w, h, k) {
-        const size = 1080 * k, x = w - size;
+    layout(w, h, k, opts) {
+        const size = 1080 * k, x = w - size, C = INKS[opts && opts.ink === 'dark' ? 'dark' : 'light'];
         const r = 48 * k, sr = 42 * k, x0 = 144 * k + sr;
         return {
             bg: 'solid', bgColor: KINO_DARK, vignette: 0, bottomShade: 0.5,
@@ -334,14 +383,16 @@ D.kino = {
             label: { x: 144 * k, y: 168 * k, size: 21 * k, text: 'NOW PLAYING' },
             text: { x: 144 * k, maxW: 960 * k, titleLines: 2, lineH: 92 * k, titleY: 268 * k, artistY: 268 * k + 66 * k,
                 titleSize: 84 * k, artistSize: 33 * k, albumInline: true },
-            bar: { x: 0, y: h - 9 * k, w, h: 9 * k }, track: { kind: 'edge', fill: ACCENT_KINO, track: [255, 255, 255, 38] }, knobR: 12 * k,
-            times: { y: h - 30 * k, size: 22 * k, x1: w - 48 * k, mode: 'combined', color: [255, 255, 255, 180] },
-            btn: { skipRing: OUTLINE, play: { bg: ACCENT_KINO, fg: [27, 11, 58, 255] } },
+            bar: { x: 0, y: h - 9 * k, w, h: 9 * k }, track: { kind: 'edge', fill: ACCENT_KINO, track: C.kinoTrack }, knobR: 12 * k,
+            times: { y: h - 30 * k, size: 22 * k, x1: w - 48 * k, mode: 'combined', color: C.kinoTimes },
+            btn: { skipRing: C.outline, play: { bg: ACCENT_KINO, fg: C.kinoPlayFg } },
+            // the dark ink: the cover runs out into a light plane of its own colour (player.js: lift)
+            dark: { bgColor: null, bgDark: 1, lift: 0.7, bottomShade: 0 },
             buttons: Object.assign({ y: 596 * k, r, skipR: sr, icon: 30 * k }, { prev: x0, play: x0 + sr + 42 * k + r, next: x0 + sr + 42 * k + r + r + 42 * k + sr }),
         };
     },
     draw(rec, L, model, hl) {
-        if (model && model.hasTrack) line(rec, tr(L.label.text), L.label.x, L.label.y, L.label.size, ACCENT_KINO, 'np_med', 600 * L.k);
+        if (model && model.hasTrack && shows(L).title) line(rec, tr(L.label.text), L.label.x, L.label.y, L.label.size, ACCENT_KINO, 'np_med', 600 * L.k);
         standard(rec, L, model, hl);
     },
 };
@@ -368,22 +419,24 @@ D.ring = {
         };
     },
     draw(rec, L, model, hl) {
-        const k = L.k, P = L.pill, Dk = L.dock;
-        rec.roundRect(Dk.x, Dk.y, Dk.w, Dk.h, Dk.h / 2, GLASS);
-        rec.strokeRoundRect(Dk.x, Dk.y, Dk.w, Dk.h, Dk.h / 2, 1.5 * k, GLASS_EDGE);
+        const k = L.k, P = L.pill, Dk = L.dock, C = ink(L), V = shows(L);
+        if (V.buttons) {
+            rec.roundRect(Dk.x, Dk.y, Dk.w, Dk.h, Dk.h / 2, C.glass);
+            rec.strokeRoundRect(Dk.x, Dk.y, Dk.w, Dk.h, Dk.h / 2, 1.5 * k, C.glassEdge);
+        }
         if (model && model.hasTrack) {
             const sh = texts(rec, L, model), t = times(model);
-            if (t.el !== null && t.tot !== null) {
+            if (V.time && t.el !== null && t.tot !== null) {
                 const s = fmtTime(t.el) + ' / ' + fmtTime(t.tot), tw = rec.textWidth(s, L.times.size, { font: 'np_label', literal: true });
-                rec.roundRect(P.x, P.y + sh, tw + 44 * k, P.h, P.h / 2, GLASS);
-                rec.text(s, P.x + 22 * k, P.y + sh + 30 * k, L.times.size, hl && hl.scrub ? WHITE : [255, 255, 255, 204], { font: 'np_label', literal: true });
+                rec.roundRect(P.x, P.y + sh, tw + 44 * k, P.h, P.h / 2, C.glass);
+                rec.text(s, P.x + 22 * k, P.y + sh + 30 * k, L.times.size, hl && hl.scrub ? C.text : C.pill, { font: 'np_label', literal: true });
             }
-            ringBar(rec, L, model, !!(hl && hl.scrub));
+            if (V.time) ringBar(rec, L, model, !!(hl && hl.scrub));
         } else {
             emptyText(rec, L, model);
-            rec.arc(L.ring.cx, L.ring.cy, L.ring.r - L.ring.width / 2, L.ring.r + L.ring.width / 2, 0, 360, TRACK);
+            if (V.time) rec.arc(L.ring.cx, L.ring.cy, L.ring.r - L.ring.width / 2, L.ring.r + L.ring.width / 2, 0, 360, C.track);
         }
-        buttons(rec, L, model, hl);
+        if (V.buttons) buttons(rec, L, model, hl);
     },
 };
 
@@ -445,22 +498,26 @@ D.nacht = {
         };
     },
     draw(rec, L, model, hl) {
+        const V = shows(L);
         if (model && model.hasTrack) {
             texts(rec, L, model);
+        }
+        if (model && model.hasTrack && V.time) {
             const t = times(model), G = L.big;
             if (t.el !== null) rec.text(fmtTime(t.el), G.x, G.y, G.size, hl && hl.scrub ? AMBER : NIGHT_TEXT, { font: 'np_light', literal: true, align: 'right' });
             if (t.el !== null && t.tot !== null) rec.text(tr('{t} left', { t: fmtTime(Math.max(0, t.tot - t.el)) }), G.x, G.y + 50 * L.k, G.sub, NIGHT_DIM, { font: 'np_light', literal: true, align: 'right' });
             straightBar(rec, L, model, !!(hl && hl.scrub));
-        } else emptyText(rec, L, model);
-        buttons(rec, L, model, hl);
+        }
+        if (!(model && model.hasTrack)) emptyText(rec, L, model);
+        if (V.buttons) buttons(rec, L, model, hl);
     },
 };
 
 /** 8 · Farbfläche mit Dock: the cover's colour as a plane, the cover at the right edge, buttons and time in a glass dock. */
 D.dock = {
     name: 'Colour field with dock',
-    layout(w, h, k) {
-        const size = h, x = w - size, r = 42 * k;
+    layout(w, h, k, opts) {
+        const size = h, x = w - size, r = 42 * k, C = INKS[opts && opts.ink === 'dark' ? 'dark' : 'light'];
         const panel = { x: 144 * k, y: 450 * k, w: 930 * k, h: 132 * k };
         const B = Object.assign({ y: panel.y + panel.h / 2, r, icon: 30 * k }, row(panel.x + 54 * k, k, r, 30 * k, 22 * k));
         const bx = B.next + 66 * k, bw = panel.x + panel.w - 42 * k - bx;
@@ -469,17 +526,21 @@ D.dock = {
             cover: { x, y: 0, size, r: 0 },
             shadow: null,
             fade: { x0: x, x1: x + 260 * k },
-            text: { x: 144 * k, maxW: x - 144 * k - 144 * k, titleLines: 2, lineH: 78 * k, titleY: 190 * k, artistY: 190 * k + 58 * k, titleSize: 69 * k, artistSize: 33 * k, artistColor: [255, 255, 255, 204] },
+            text: { x: 144 * k, maxW: x - 144 * k - 144 * k, titleLines: 2, lineH: 78 * k, titleY: 190 * k, artistY: 190 * k + 58 * k, titleSize: 69 * k, artistSize: 33 * k, artistColor: C.dockArtist },
             panel,
             bar: { x: bx, y: panel.y + 44 * k, w: bw, h: 15 * k }, track: { kind: 'line' }, knobR: 12 * k,
-            times: { y: panel.y + 98 * k, size: 21 * k, x0: bx, x1: bx + bw, mode: 'both', color: [255, 255, 255, 191] },
+            times: { y: panel.y + 98 * k, size: 21 * k, x0: bx, x1: bx + bw, mode: 'both', color: C.dockTimes },
             buttons: B,
+            // the dark ink: the cover's colour as a light plane (player.js: lift)
+            dark: { bgDark: 1, lift: 0.55 },
         };
     },
     draw(rec, L, model, hl) {
-        const P = L.panel, k = L.k;
-        rec.roundRect(P.x, P.y, P.w, P.h, 42 * k, [255, 255, 255, 36]);
-        rec.strokeRoundRect(P.x, P.y, P.w, P.h, 42 * k, 1.5 * k, [255, 255, 255, 51]);
+        const P = L.panel, k = L.k, C = ink(L), V = shows(L);
+        if (V.buttons || V.time) {
+            rec.roundRect(P.x, P.y, P.w, P.h, 42 * k, C.panel);
+            rec.strokeRoundRect(P.x, P.y, P.w, P.h, 42 * k, 1.5 * k, C.panelEdge);
+        }
         standard(rec, L, model, hl);
     },
 };
@@ -489,4 +550,4 @@ const ORDER = ['klassik', 'buehne', 'kino', 'ring', 'vinyl', 'welle', 'nacht', '
 /** the design for a setting's value (unknown: Klassik) */
 function design(id) { return D[id] ? id : 'klassik'; }
 
-module.exports = { D, ORDER, design, line, skipIcon, playButton, highlight, wrap2, times, seed };
+module.exports = { D, ORDER, design, line, skipIcon, playButton, highlight, wrap2, times, seed, INKS, ALL, ink, shows };

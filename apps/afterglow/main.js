@@ -38,6 +38,7 @@ const glow = require('./glow');
 const { ease } = require('./fmt');
 const { Hitch, watchGc } = require('./hitch');
 const lang = require('./lang');
+const I = require('./img');
 const { headFormat } = report;
 
 const W = 1600, H = 520;                         // the app's logical page (software path, DIAG)
@@ -58,6 +59,7 @@ const HMI_HEAD_PX = 100;                         // the HMI's header strip over 
 const SHEET_W = 1280;                            // the settings list's column (page px), centred: not across the whole wide screen
 const SETTINGS_TRIES = 10, SETTINGS_RETRY_MS = 150; // the settings sheet: tried again this often while the renderer isn't ready
 const BUTTONS = ['prev', 'play', 'next'];        // the controller's ring, left to right
+const AUTO_DARK_LUMA = 150;                      // "ink" auto: the dark ink on a cover at least this light (its mean luma, 0..255)
 const MEM_SAMPLE_MS = 5000;                       // the highest RSS: sampled this often
 const MEM_LOG_MS = 60000;                         // and logged this often
 const SCENE_SLICE_MS = 6;                         // scene building per turn of the event loop (slice.js)
@@ -251,7 +253,22 @@ mgu.run({
         const idleWanted = () => settings.get('idle') !== false;
         // the settings (app.json): idle after n s, the controls right or left of the cover
         const idleAfterMs = () => { const v = Number(settings.get('idleAfter')); return (v > 0 ? v : 8) * 1000; };
-        const layoutOpts = () => ({ design: settings.get('design') || 'klassik', side: settings.get('side') === 'left' ? 'left' : 'right' });
+        /*
+         * "Customise player" (app.json group): the overlay's ink - light, dark, or by the cover (auto: dark on a light
+         * cover; for the scenes of a new cover its own, for the overlay the cover shown) - and what it draws (show…).
+         */
+        const inkFor = (e) => {
+            const v = settings.get('ink');
+            if (v === 'dark') return 'dark';
+            if (v !== 'auto' || !e || !e.base) return 'light';
+            if (e.luma === undefined) { const a = I.average(e.base); e.luma = 0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2]; }
+            return e.luma >= AUTO_DARK_LUMA ? 'dark' : 'light';
+        };
+        const showOpts = () => ({ title: settings.get('showTitle') !== false, artist: settings.get('showArtist') !== false,
+            album: settings.get('showAlbum') !== false, time: settings.get('showTime') !== false, buttons: settings.get('showButtons') !== false });
+        const buttonsShown = () => settings.get('showButtons') !== false;
+        const layoutOpts = (e) => ({ design: settings.get('design') || 'klassik', side: settings.get('side') === 'left' ? 'left' : 'right',
+            ink: inkFor(e === undefined ? heldEntry : e), show: showOpts() });
         const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
         let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
         settings.onChange((key, v) => { log.info('setting: ' + key + ' = ' + v); if (key === 'language') applyLang(); kick(); });
@@ -398,7 +415,13 @@ mgu.run({
             // long press (held 1 s, or the controller says so) while awake: the diagnosis page
             const held = ev.long || (ev.release && pressAt && now - pressAt >= LONG_MS);
             if (held && !pressWoke && !longDone) openDiag();
-            if (act && !woke) {
+            if (act && !woke && !buttonsShown()) {
+                // the buttons left out ("Customise player"): no ring; a press plays or pauses, up the settings, left back
+                ringOn = false;
+                if (ev.dir === 'N') { log.info('player: settings (controller pushed up)'); openSettings(); }
+                if (ev.dir === 'W') { log.info('player: back (controller pushed left)'); if (ui.close) Promise.resolve(ui.close('PLAYER')).catch((e) => log.warn('back: ' + e)); }
+                if (ev.release && pressAt && !pressWoke && !longDone) control('play');
+            } else if (act && !woke) {
                 if (ev.turn && ringWas) focusI = Math.max(0, Math.min(BUTTONS.length - 1, focusI + (ev.turn > 0 ? 1 : -1) * Math.min(Math.abs(ev.turn), BUTTONS.length)));
                 if (ev.dir === 'N') { log.info('player: settings (controller pushed up)'); openSettings(); }
                 if (ev.dir === 'W') { log.info('player: back (controller pushed left)'); if (ui.close) Promise.resolve(ui.close('PLAYER')).catch((e) => log.warn('back: ' + e)); }
@@ -530,6 +553,8 @@ mgu.run({
         /** scenes for the cover to show in layouts LA/LI; the cross-fade starts once they are there */
         function playerScenes(m, LA, LI, now, withGlow) {
             const e = sceneEntry(m, shownEntry(m), covers, heldEntry);
+            // (the ink "auto" goes by the cover: the new one's scenes in its own)
+            if (inkFor(e) !== LA.ink) { const lo = layoutOpts(e); LA = P.layout(LA.w, LA.h, false, lo); LI = P.layout(LI.w, LI.h, true, lo); }
             const key = (e ? e.id : 'none') + '|' + LA.key + (withGlow ? '|glow' : '');
             if (key === shownKey || sceneBusy) return;
             sceneBusy = true;
@@ -601,7 +626,7 @@ mgu.run({
             const C = PAIRS[cur], V = PAIRS[1 - cur];
             if (prevHeld && !st.xfade && !sceneBusy) { prevHeld = false; [V.awake, V.idle, V.fa, V.fi, V.ca, V.ci].forEach((id) => slots.drop(id)); }
             const lit = !!(flash && now - flash.at < FLASH_MS);
-            const hl = { focus: ringOn && grabbing ? BUTTONS[focusI] : null, pressed: lit ? flash.key : null, scrub: !!scrub };
+            const hl = { focus: ringOn && grabbing && buttonsShown() ? BUTTONS[focusI] : null, pressed: lit ? flash.key : null, scrub: !!scrub };
             const ids = {
                 cur: { awake: slots.has(C.awake) ? C.awake : 0, idle: slots.has(C.idle) ? C.idle : 0 },
                 prev: st.xfade ? { awake: slots.has(V.awake) ? V.awake : 0, idle: slots.has(V.idle) ? V.idle : 0 } : null,
@@ -670,6 +695,8 @@ mgu.run({
         const info = { version: spec.version || '?', startedAt, renderer, hitch: () => meter.rows(),
             mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
                 + ', Design ' + P.NAMES[Math.max(0, P.DESIGNS.indexOf(layoutOpts().design))] + (layoutOpts().side === 'left' ? ', Knöpfe links' : '')
+                + ', Elemente ' + ({ light: 'hell', dark: 'dunkel', auto: 'auto' }[settings.get('ink')] || 'hell')
+                + (Object.keys(showOpts()).filter((x) => !showOpts()[x]).length ? ' (aus: ' + Object.keys(showOpts()).filter((x) => !showOpts()[x]).join(', ') + ')' : '')
                 + ', Glow ' + (glowSetting() ? glowSetting() + ' ' + (String(settings.get('glowFps')) === '30' ? '30' : '60') + ' fps' + (glowCan() ? '' : ' (Renderer ohne Pixmap-Alpha: aus)') : 'aus')
                 + (ctx.display && ctx.display.gpuStats ? ', Renderer ' + ctx.display.gpuStats.fps + ' fps, ' + (ctx.display.gpuStats.avgUs / 1000).toFixed(1) + ' ms' : '')
                 + ', Sprache ' + lang.get() + (hmiRaw ? ' (HMI ' + hmiRaw + ')' : '')

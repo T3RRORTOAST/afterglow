@@ -42,7 +42,7 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps })[k], set: () => {}, onChange: () => {}, schema: [] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime })[k], set: () => {}, onChange: () => {}, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
         display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
@@ -734,3 +734,19 @@ test('main: sceneEntry - während das neue Cover dekodiert wird, bleibt das geze
     assert.strictEqual(sceneEntry({ coverId: 'gone' }, null, covers, held), null, 'not decoding (failed): glass');
     assert.strictEqual(sceneEntry({ coverId: null }, null, covers, held), null, 'no cover: glass');
 });
+
+test('main: Knöpfe ausgeblendet - keine Ziele, kein Ring, der Controller-Druck spielt/pausiert; Elemente dunkel', () => withTimers(async () => {
+    const st = fakeCtx({ full: true, showButtons: false, ink: 'dark' });
+    await impl.start(st.ctx);
+    await wait(250);
+    let cv = await frame(st);
+    assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['diag', 'settings']);
+    ccu(st, 10); ccu(st, 11);                               // turned: no ring
+    cv = await frame(st);
+    assert.ok(!uses(cv, RING) && !uses(cv, [0, 0, 0, 205]), 'no controller ring');
+    ccu(st, 11, 1); ccu(st, 11, 0);                         // pressed: play / pause straight away
+    assert.deepStrictEqual(controls(st), ['control: play (demo)']);
+    ccu(st, 11, 1); ccu(st, 11, 0);
+    assert.deepStrictEqual(controls(st), ['control: play (demo)', 'control: play (demo)']);
+    assert.ok(uses(cv, [0, 0, 0, 222]), 'the title in the dark ink');
+}));

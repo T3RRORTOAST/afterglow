@@ -164,14 +164,15 @@ function listSheet(settings, title, opts) {
                 const cur = settings.get(this.open.key);
                 return values(this.open).map((v) => ({ label: v[1], kind: 'radio', on: v[0] === cur }));
             }
-            // "section" (app.json, now-playing patch): a caption over the first row offered of each section
+            // "section" (app.json, now-playing patch): a caption over the first row offered of each section,
+            // in a group's own list too (its settings' sections)
             let sec = null;
             return entries(this.group).map((s) => {
                 const row = s.group && !s.key ? { label: s.group, kind: 'more' }
                     : s.type === 'bool' ? { label: s.label, kind: 'toggle', on: !!settings.get(s.key) }
                         : { label: s.label, value: settings.display(s.key), kind: values(s) ? 'more' : null };
                 const name = s.section || (s.items && s.items[0] && s.items[0].section) || null;
-                if (name && name !== sec && !this.group) row.section = name;
+                if (name && name !== sec) row.section = name;
                 sec = name;
                 return row;
             });

@@ -5,7 +5,9 @@
  * darkens and the progress shrinks to a hairline at the bottom edge.
  *
  *   layout(w, h, idle, opts) -> L  scene layout (read by cover.js) + the overlay's own measures;
- *                                  opts = { design, side }: side 'left' mirrors Klassik
+ *                                  opts = { design, side, ink, show }: side 'left' mirrors Klassik; ink 'dark': the
+ *                                  overlay black on a lightened scene (not in Nacht); show: what the overlay draws
+ *                                  ({ title, artist, album, time, buttons }, each on unless false)
  *   Player                         pure state: idle value and cover cross-fade; the clock is passed in
  *   draw(rec, L, model, st, ids, actions, hl)
  *                                  pre-composed scenes (image ids) + the live overlay into a Recorder;
@@ -34,20 +36,26 @@ const EMPTY_SCENE = '#0d0f13';
 function layout(w, h, idle, opts) {
     const k = h / 720;
     const id = designs.design(opts && opts.design);
-    const A = designs.D[id].layout(w, h, k, opts || {});
-    const tag = id === 'klassik' ? (A.side === 'left' ? 'left-' : '') : id + '-';
+    const o = opts || {};
+    const ink = o.ink === 'dark' && id !== 'nacht' ? 'dark' : 'light';
+    const A = designs.D[id].layout(w, h, k, Object.assign({}, o, { ink }));
+    const tag = (id === 'klassik' ? (A.side === 'left' ? 'left-' : '') : id + '-') + (ink === 'dark' && !idle ? 'dark-' : '');
+    const show = Object.assign({}, designs.ALL);
+    if (o.show) Object.keys(show).forEach((key) => { if (o.show[key] === false) show[key] = false; });
     const L = Object.assign({}, A, {
         key: (idle ? 'idle-' : 'awake-') + tag + w + 'x' + h,
-        w, h, k, design: id, side: A.side || 'right',
+        w, h, k, design: id, side: A.side || 'right', ink, show,
         // invisible corners (no icon on the page): top right the diagnosis, top left the settings
         diag: { x: w - 200 * k, y: 0, w: 200 * k, h: 140 * k },
         gear: { x: 0, y: 0, w: 200 * k, h: 140 * k },
         hair: { y: h - 3 * k, h: 3 * k },
     });
+    // the dark ink: the scene lightened (cover.js lift: towards white), no vignette; a design may say more (A.dark)
+    if (ink === 'dark' && !idle) Object.assign(L, { bright: 1, sat: 1.25, vignette: 0, bottomShade: 0, lift: 0.45 }, A.dark || {});
     if (idle) {
         const night = id === 'nacht';
         Object.assign(L, {
-            bg: night ? 'solid' : undefined, bgColor: night ? [0, 0, 0] : undefined, fade: null, disc: null,
+            bg: night ? 'solid' : undefined, bgColor: night ? [0, 0, 0] : undefined, fade: null, disc: null, lift: 0,
             bright: 0.32, sat: 1.4, vignette: night ? 0 : 0.45, bottomShade: 0,
             cover: { x: (w - 560 * k) / 2, y: (h - 560 * k) / 2, size: 560 * k, r: 24 * k },
             shadow: night ? null : { dy: 48 * k, blur: 140 * k, alpha: 0.7 },
@@ -197,9 +205,11 @@ function draw(rec, L, model, st, ids, actions, hl) {
     // 4. targets, always (a press in idle mode wakes the page)
     const press = (key) => () => { if (actions && actions.press) actions.press(key); };
     const B = L.buttons, r = B.r;
-    rec.target(B.prev - r, B.y - r, 2 * r, 2 * r, press('prev'), 'prev', r);
-    rec.target(B.play - r, B.y - r, 2 * r, 2 * r, press('play'), 'play', r);
-    rec.target(B.next - r, B.y - r, 2 * r, 2 * r, press('next'), 'next', r);
+    if (!L.show || L.show.buttons) {                 // (buttons left out: nothing to tap there)
+        rec.target(B.prev - r, B.y - r, 2 * r, 2 * r, press('prev'), 'prev', r);
+        rec.target(B.play - r, B.y - r, 2 * r, 2 * r, press('play'), 'play', r);
+        rec.target(B.next - r, B.y - r, 2 * r, 2 * r, press('next'), 'next', r);
+    }
     rec.target(L.diag.x, L.diag.y, L.diag.w, L.diag.h, press('diag'), 'diag');
     rec.target(L.gear.x, L.gear.y, L.gear.w, L.gear.h, press('settings'), 'settings');
 }
@@ -207,10 +217,11 @@ function draw(rec, L, model, st, ids, actions, hl) {
 /**
  * Where on the time line a finger at sx, sy (page px) is: 0..1 along it, or null when it is not on it. The
  * grip reaches well above and below the thin line (a finger, at 60 km/h) and a little past its ends; the ring:
- * a band round it, the angle from 12 o'clock.
+ * a band round it, the angle from 12 o'clock. A time line left out (L.show.time) is never hit.
  */
 function barHit(L, sx, sy) {
     const k = L.k;
+    if (L.show && !L.show.time) return null;          // (no time line shown: nothing to seek on)
     if (L.ring) {
         const R = L.ring, d = Math.sqrt((sx - R.cx) * (sx - R.cx) + (sy - R.cy) * (sy - R.cy));
         return Math.abs(d - R.r) > 44 * k ? null : barFrac(L, sx, sy);

@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.6.6-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.6.7-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -194,7 +194,8 @@ How it is drawn, so it stays cheap:
 There is no visible button for them on the page, so nothing gets in the way. There are two invisible areas:
 
 - **Tap the top-left corner** or **push the controller up**: settings. The list lies over the player in calm
-  colours, in four sections, in a centred column; turn and press the controller or tap. A value list goes back with
+  colours, in four sections, in a centred column; turn and press the controller or tap. **Customise player** opens a
+  page of its own (colour, what is shown, layout). A value list or that page goes back with
   "Back", the settings back to the player with "Done" (top right, below the HMI's header strip). The controller
   pushed left and the HMI's back arrow on the left do the same while the list is open.
 - **Tap the top-right corner** or **hold the controller pressed for 1 s**: diagnosis.
@@ -202,7 +203,7 @@ There is no visible button for them on the page, so nothing gets in the way. The
 | Section | Setting | Values (default in bold) |
 |---|---|---|
 | Display | Design | **Classic** / Stage / Cinema / Ring / Vinyl / Wave / Night (black) / Colour field with dock |
-| | Controls | **Right of the cover** / Left of the cover (the page mirrored; only in Classic) |
+| | Customise player › | a page of its own, see below |
 | Glow | Moving cover colours | Off / **Calm** / Lively |
 | | Frame rate | **60 fps (smooth)** / 30 fps (saves power) (only with the glow on) |
 | | In the Night design | **Faint halo round the cover** / Full glow / Off (only in Night, with the glow on) |
@@ -210,6 +211,23 @@ There is no visible button for them on the page, so nothing gets in the way. The
 | | After | 5 / **8** / 15 / 30 / 60 s (only with idle mode on) |
 | General | Language | **Automatic (as the car)** / Deutsch / English |
 | | Demo data | **Auto** / Always / Never |
+
+**Customise player** (since 0.6.7):
+
+| Section | Setting | Values (default in bold) |
+|---|---|---|
+| Colour | Elements | **Light (white)** / Dark (black) / Automatic (by the cover) (not in Night) |
+| Show | Title, Artist, Album, Time line, Buttons | each **on** / off (Album only where a design shows it) |
+| Layout | Button side | **Right of the cover** / Left of the cover (the page mirrored; only in Classic) |
+
+- **Dark:** text, symbols and the time line in black, a little see-through; the play button a dark disc with a light
+  symbol; glass panels light. The scene under them is lightened (the blurred cover towards white, no vignette; Cinema
+  and Colour field: a light plane of the cover's own colour), so black stays readable on a dark cover too.
+- **Automatic:** dark on a light cover (mean luma at least 150 of 255), light on a dark one. A new cover's scenes
+  are built in its own ink; the overlay changes with the cross-fade.
+- **Show:** a line left out leaves no gap, the lines under it move up (Classic: the lines over it move down, the text
+  stays on the time line). Time line off: no times and no seeking. Buttons off: no buttons to tap and no controller
+  ring; a press on the controller plays or pauses. Everything off: the cover alone.
 
 The app version stands under the list. With the renderer the settings always open as this list over the player
 (0.6.3): 0.6.2 opened the HMI's own settings screen over it once, with the app name and that screen's title over each
@@ -365,7 +383,7 @@ and only downloads the app folder, `kit/tools/build.py` and the paths under `"sh
 emulator, renderer sources and previews stay on GitHub. The installed package only carries what the app loads
 (`"package"` in `app.json`, about 1.4 MB). `node test/run.js store_build` replays this.
 
-Until 0.6.4 the app was called *Now Playing* (id `afterglow`). Since 0.6.6 its id and folder are `afterglow`: the
+Until 0.6.4 the app was called *Now Playing* (id `gs_nowplaying`). Since 0.6.6 its id and folder are `afterglow`: the
 Store offers it as a new app. Install Afterglow once and remove the old copy; the settings start from their defaults.
 
 No BMW SDK in the repo: `oap-sdk/` is ignored; the head unit puts its donor app's SDK there.

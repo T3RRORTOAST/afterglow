@@ -265,3 +265,66 @@ test('Designs: Zeitleiste greifbar, Ring über den Winkel; Nacht in np_light, Ki
     assert.ok(P.layout(1920, 720, false, { design: 'vinyl' }).disc, 'vinyl: the record in the scene');
     assert.strictEqual(P.layout(1920, 720, false, { design: 'unbekannt' }).design, 'klassik');
 });
+
+/* ---------- "Customise player": the ink and what is shown ---------- */
+
+/** the colours the overlay draws with (texts, shapes), as rgba arrays */
+function inksOf(rec) {
+    const out = [];
+    rec.log.forEach((e) => { const a = e[1]; for (let i = a.length - 1; i >= 0; i--) if (Array.isArray(a[i]) && a[i].length === 4 && typeof a[i][0] === 'number') { out.push(a[i]); break; } });
+    return out;
+}
+test('Elemente dunkel: schwarz auf aufgehellter Szene, nicht in Nacht, eigener Schlüssel; Ruhemodus unverändert', () => {
+    for (const d of P.DESIGNS) {
+        const A = P.layout(1920, 720, false, { design: d }), K = P.layout(1920, 720, false, { design: d, ink: 'dark' });
+        const IA = P.layout(1920, 720, true, { design: d }), IK = P.layout(1920, 720, true, { design: d, ink: 'dark' });
+        assert.strictEqual(IA.key, IK.key, d + ': idle the same');
+        assert.ok(!(IK.lift > 0), d + ': idle not lightened');
+        if (d === 'nacht') { assert.strictEqual(K.ink, 'light'); assert.strictEqual(K.key, A.key); continue; }
+        assert.strictEqual(K.ink, 'dark'); assert.notStrictEqual(K.key, A.key, d + ': own scene');
+        assert.ok(K.lift > 0.3 && !(K.vignette > 0), d + ': lightened, no vignette');
+        const rec = spyRec(1920, 720);
+        P.draw(rec, K, model, { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, null, { focus: 'play' });
+        const title = rec.log.find((e) => e[0] === 'text' && /Ölspur/.test(e[1][0]));
+        assert.deepStrictEqual(title[1][4].slice(0, 3), [0, 0, 0], d + ': title black');
+        assert.ok(title[1][4][3] > 180 && title[1][4][3] < 255, d + ': a little see-through');
+        // nothing white but the play symbol (and Kino's accent)
+        const whites = inksOf(rec).filter((c) => c[0] === 255 && c[1] === 255 && c[2] === 255 && c[3] > 100);
+        assert.ok(whites.length <= 2, d + ': white left: ' + JSON.stringify(whites));
+    }
+});
+test('Anzeigen: Titel, Interpret, Album, Zeitleiste, Knöpfe einzeln aus; keine Lücke, keine Knopfziele', () => {
+    const at = (rec, re) => { const e = rec.log.find((x) => x[0] === 'text' && re.test(x[1][0])); return e ? e[1][2] : null; };
+    const run = (L, m) => { const rec = spyRec(1920, 720); P.draw(rec, L, m || model, { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, { press: () => {} }, { focus: 'play' }); return rec; };
+    for (const d of P.DESIGNS) {
+        const A = P.layout(1920, 720, false, { design: d });
+        const full = run(A);
+        // no title: the artist (or its line) moves to where the title was (top), the album stays (Klassik: on the bar)
+        const noT = run(P.layout(1920, 720, false, { design: d, show: { title: false } }));
+        assert.ok(!texts(noT).some((s) => /Ölspur/.test(s)), d + ': no title');
+        assert.ok(texts(noT).some((s) => /Ännchen/.test(s)), d + ': the artist still');
+        if (A.text.anchor === 'bottom') assert.strictEqual(at(noT, /Ännchen/), at(full, /Ännchen/), d + ': the artist stays on the bar');
+        else assert.strictEqual(at(noT, /Ännchen/), A.text.titleY, d + ': the artist up in the title\'s place');
+        // no artist: no artist; an album on its own line moves up (Klassik: the title down)
+        const noA = run(P.layout(1920, 720, false, { design: d, show: { artist: false } }));
+        assert.ok(!texts(noA).some((s) => /Ännchen/.test(s)), d + ': no artist');
+        if (A.text.albumInline) assert.ok(texts(noA).indexOf('Grauzone') >= 0, d + ': the album alone on the artist\'s line');
+        if (A.text.anchor === 'bottom') assert.strictEqual(at(noA, /Ölspur/), A.text.artistY, d + ': the title down');
+        // no album
+        const noB = run(P.layout(1920, 720, false, { design: d, show: { album: false } }));
+        assert.ok(!texts(noB).some((s) => /Grauzone/.test(s)), d + ': no album');
+        // no time line: no times, no grip
+        const noTime = P.layout(1920, 720, false, { design: d, show: { time: false } });
+        const rt = run(noTime);
+        assert.ok(!texts(rt).some((s) => /\d:\d\d/.test(s)), d + ': no times');
+        if (A.bar) assert.strictEqual(P.barHit(noTime, A.bar.x + A.bar.w / 2, A.bar.y + A.bar.h / 2), null, d + ': no seeking');
+        if (A.ring) { assert.strictEqual(P.barHit(noTime, A.ring.cx + A.ring.r, A.ring.cy), null); assert.ok(!rt.log.some((e) => e[0] === 'arc' && e[1][0] === A.ring.cx && e[1][2] === A.ring.r - A.ring.width / 2), d + ': no ring'); }
+        // no buttons: no buttons drawn, no targets for them, the corners still there
+        const noBtn = run(P.layout(1920, 720, false, { design: d, show: { buttons: false } }));
+        assert.deepStrictEqual(noBtn.targets.map((t) => t.key).sort(), ['diag', 'settings'], d);
+        assert.ok(noBtn.log.filter((e) => e[0] === 'quad').length < full.log.filter((e) => e[0] === 'quad').length, d + ': no ▶ ⏮ ⏭');
+        // everything off: the cover alone (nothing but the corners)
+        const none = run(P.layout(1920, 720, false, { design: d, show: { title: false, artist: false, album: false, time: false, buttons: false } }));
+        assert.deepStrictEqual(texts(none), [], d + ': no text');
+    }
+});

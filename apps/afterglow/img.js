@@ -197,6 +197,22 @@ function tone(src, bright, sat, dither, y0, y1) {
     return src;
 }
 
+/**
+ * Towards white in place: each channel v + (255 - v) * amount (0 = unchanged, 1 = white) - the scene under the
+ * dark ink (player.js). Rounded to nearest: a light, flat picture shows no bands.
+ */
+function lift(src, amount, y0, y1) {
+    const A = Math.round(Math.max(0, Math.min(1, amount)) * 256);
+    if (A <= 0) return src;
+    const d = src.data, R = rows(src.h, y0, y1), n = R[1] * src.w * 4;
+    for (let i = R[0] * src.w * 4; i < n; i += 4) {
+        d[i] += ((255 - d[i]) * A + 128) >> 8;
+        d[i + 1] += ((255 - d[i + 1]) * A + 128) >> 8;
+        d[i + 2] += ((255 - d[i + 2]) * A + 128) >> 8;
+    }
+    return src;
+}
+
 /** Centre square. */
 function cropSquare(src) {
     const s = Math.min(src.w, src.h);
@@ -481,6 +497,6 @@ function disc(dst, cx, cy, r, label, lr, ya, yb) {
 }
 
 module.exports = {
-    create, copy, crop, resize, blur, tone, cropSquare, fillCover, vignette, bottomShade, shadow, paste, rrCoverage,
+    create, copy, crop, resize, blur, tone, lift, cropSquare, fillCover, vignette, bottomShade, shadow, paste, rrCoverage,
     vgradient, vgradientRows, average, hfade, disc, fillCoverPlan, fillCoverRows, copyRows,
 };

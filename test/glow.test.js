@@ -303,11 +303,27 @@ test('Einstellungsblatt: Abschnitte über der ersten angebotenen Zeile, Version 
     let rows = sh.rows();
     assert.deepStrictEqual(rows.filter((r) => r.section).map((r) => r.section), ['Display', 'Glow', 'Idle mode', 'General']);
     assert.strictEqual(rows[0].label, 'Design');
-    assert.strictEqual(rows[1].label, 'Controls', 'the controls under the design (Classic)');
-    values.design = 'ring';                               // Controls not offered: Display still on Design
+    assert.strictEqual(rows[1].label, 'Customise player', 'the page "Customise player" under the design');
+    assert.strictEqual(rows[1].kind, 'more'); assert.ok(!rows[1].section);
+    assert.strictEqual(rows[2].label, 'Moving cover colours'); assert.strictEqual(rows[2].section, 'Glow');
+    // its own page: three sections, the ink, five switches, the side (Classic)
+    sh.focus = 1; sh.choose();
+    let g = sh.rows();
+    assert.deepStrictEqual(g.filter((r) => r.section).map((r) => r.section), ['Colour', 'Show', 'Layout']);
+    assert.deepStrictEqual(g.map((r) => r.label), ['Elements', 'Title', 'Artist', 'Album', 'Time line', 'Buttons', 'Button side']);
+    assert.ok(g.slice(1, 6).every((r) => r.kind === 'toggle' && r.on));
+    sh.focus = 2; sh.choose();                            // a switch: Artist off
+    assert.strictEqual(values.showArtist, false);
+    values.design = 'nacht';                              // Night: no ink (black on black), no album, no side
+    g = sh.rows();
+    assert.deepStrictEqual(g.map((r) => r.label), ['Title', 'Artist', 'Time line', 'Buttons']);
+    assert.strictEqual(g[0].section, 'Show');
+    assert.strictEqual(sh.back(), null);                  // back: the main list, on the group's row
+    assert.strictEqual(sh.focus, 1);
+    values.design = 'ring';                               // Ring: the page still there, without side and album
     rows = sh.rows();
     assert.strictEqual(rows[0].section, 'Display');
-    assert.strictEqual(rows[1].label, 'Moving cover colours'); assert.strictEqual(rows[1].section, 'Glow');
+    assert.strictEqual(rows[1].label, 'Customise player');
     assert.ok(rows.every((r) => r.label.indexOf("(") < 0), 'short labels, no brackets');
     const R = new Recorder(1600, 520); const said = []; const t0 = R.text.bind(R);
     R.text = function (x) { said.push(String(x)); return t0.apply(null, arguments); };

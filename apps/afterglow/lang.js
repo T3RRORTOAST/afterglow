@@ -8,7 +8,7 @@
  *   fromHmi(v)          -> the language for the HMI's display language v (HMIContext.currentDisplayLanguage, an
  *                          enum: 'DEUTSCH' ... as a name): 'de' for German, 'en' for any other, null when v says
  *                          nothing (a number, empty) - the Store app (robertn_store) reads the same field
- *   localize(schema)    -> the settings' labels and option names (app.json, English) in the current language,
+ *   localize(schema)    -> the settings' labels, sections, groups and option names (app.json, English) in the current language,
  *                          in place (the kit's settings sheet reads them as it draws)
  *
  * Only what the page and the settings show. The diagnosis stays German (a tool for the car's log).
@@ -30,6 +30,11 @@ const DE = {
     'Glow': 'Glow',
     'Idle mode': 'Ruhemodus',
     'General': 'Allgemein',
+    // the page "Customise player" (a group of settings) and its sections
+    'Customise player': 'Player anpassen',
+    'Colour': 'Farbe',
+    'Show': 'Anzeigen',
+    'Layout': 'Anordnung',
     // the settings (app.json)
     'Design': 'Design',
     'Classic': 'Klassik',
@@ -52,7 +57,16 @@ const DE = {
     'Full glow': 'Voller Glow',
     'Cover only when unused': 'Nur Cover, wenn unbenutzt',
     'After': 'Nach',
-    'Controls': 'Bedienelemente',
+    'Elements': 'Elemente',
+    'Light (white)': 'Hell (weiß)',
+    'Dark (black)': 'Dunkel (schwarz)',
+    'Automatic (by the cover)': 'Automatisch (nach Cover)',
+    'Title': 'Titel',
+    'Artist': 'Interpret',
+    'Album': 'Album',
+    'Time line': 'Zeitleiste',
+    'Buttons': 'Bedienknöpfe',
+    'Button side': 'Seite der Knöpfe',
     'Right of the cover': 'Rechts vom Cover',
     'Left of the cover': 'Links vom Cover',
     'Language': 'Sprache',
@@ -88,10 +102,11 @@ function fromHmi(v) {
 const orig = new Map();
 function localize(schema) {
     (schema || []).forEach((s) => {
-        if (!orig.has(s)) orig.set(s, { label: s.label, section: s.section, options: (s.options || []).map((o) => o[1]) });
+        if (!orig.has(s)) orig.set(s, { label: s.label, section: s.section, group: s.group, options: (s.options || []).map((o) => o[1]) });
         const o = orig.get(s);
         if (o.label !== undefined) s.label = t(o.label);
         if (o.section !== undefined) s.section = t(o.section);
+        if (o.group !== undefined) s.group = t(o.group);
         (s.options || []).forEach((opt, i) => { if (o.options[i] !== undefined) opt[1] = t(o.options[i]); });
     });
 }

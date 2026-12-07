@@ -2,7 +2,7 @@
   "id": "afterglow",
   "title": "Afterglow",
   "description": "Your music, in colour. Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -124,9 +124,91 @@
       ]
     },
     {
+      "key": "ink",
+      "label": "Elements",
+      "group": "Customise player",
+      "section": "Colour",
+      "type": "choice",
+      "default": "light",
+      "options": [
+        [
+          "light",
+          "Light (white)"
+        ],
+        [
+          "dark",
+          "Dark (black)"
+        ],
+        [
+          "auto",
+          "Automatic (by the cover)"
+        ]
+      ],
+      "when": {
+        "design": [
+          "klassik",
+          "buehne",
+          "kino",
+          "ring",
+          "vinyl",
+          "welle",
+          "dock"
+        ]
+      }
+    },
+    {
+      "key": "showTitle",
+      "label": "Title",
+      "group": "Customise player",
+      "section": "Show",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showArtist",
+      "label": "Artist",
+      "group": "Customise player",
+      "section": "Show",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showAlbum",
+      "label": "Album",
+      "group": "Customise player",
+      "section": "Show",
+      "type": "bool",
+      "default": true,
+      "when": {
+        "design": [
+          "klassik",
+          "buehne",
+          "kino",
+          "vinyl",
+          "welle"
+        ]
+      }
+    },
+    {
+      "key": "showTime",
+      "label": "Time line",
+      "group": "Customise player",
+      "section": "Show",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "showButtons",
+      "label": "Buttons",
+      "group": "Customise player",
+      "section": "Show",
+      "type": "bool",
+      "default": true
+    },
+    {
       "key": "side",
-      "label": "Controls",
-      "section": "Display",
+      "label": "Button side",
+      "section": "Layout",
       "type": "choice",
       "default": "right",
       "options": [
@@ -139,6 +221,7 @@
           "Left of the cover"
         ]
       ],
+      "group": "Customise player",
       "when": {
         "design": "klassik"
       }
@@ -335,7 +418,16 @@
       "In the Night design": "Glow im Design Nacht",
       "Cover only when unused": "Ruhemodus (nur Cover, wenn unbenutzt)",
       "After": "Ruhemodus nach",
-      "Controls": "Bedienelemente (Klassik)"
+      "Elements": "Elemente",
+      "Light (white)": "Hell (weiß)",
+      "Dark (black)": "Dunkel (schwarz)",
+      "Automatic (by the cover)": "Automatisch (nach Cover)",
+      "Title": "Titel",
+      "Artist": "Interpret",
+      "Album": "Album",
+      "Time line": "Zeitleiste",
+      "Buttons": "Bedienknöpfe",
+      "Button side": "Seite der Bedienknöpfe (Klassik)"
     }
   }
 }
