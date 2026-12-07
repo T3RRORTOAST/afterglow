@@ -493,6 +493,20 @@ class Display {
         }
     }
 
+    /**
+     * A screen with "column": "targets" (app.json): the parts of its page's targets that reach into the HMI's back
+     * arrow column (x 0..hx, home at its top) are claimed, in the surface's px - a tap there is the target's, the
+     * HMI's home button and back arrow never see it. Only the page's own (no sheet over it). (now-playing patch)
+     */
+    _columnTargets(hx) {
+        if (!(this.screen && this.screen.column === 'targets') || this.sheet || !(hx > 0)) return [];
+        const pl = this.place, k = pl.scale;
+        return (this.pageTargets || []).map((t) => {
+            const x0 = t.x * k + pl.ox, y0 = Math.max(0, t.y * k + pl.oy), x1 = Math.min(hx, x0 + t.w * k), y1 = Math.min(pl.h, t.y * k + pl.oy + t.h * k);
+            return { x: Math.max(0, x0), y: y0, w: x1 - Math.max(0, x0), h: y1 - y0 };
+        }).filter((q) => q.w > 0 && q.h > 0);
+    }
+
     /** The tabs of the frame just sent (rects in logical px, or in the surface's for the header). */
     _claimTabs(rects, r) {
         const pl = this.place;
@@ -504,7 +518,7 @@ class Display {
             // (no header - "chrome": false - no empty rect for it)
             // a sheet open: the HMI's back arrow column too, below its header strip (home stays the HMI's) - a tap
             // there goes back in the sheet instead of leaving the app (now-playing patch)
-            const back = this.sheet ? [{ x: 0, y: HMI.backTop, w: hx, h: pl.h - HMI.backTop }] : [];
+            const back = this.sheet ? [{ x: 0, y: HMI.backTop, w: hx, h: pl.h - HMI.backTop }] : this._columnTargets(hx);
             this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: pl.h - this.headH() }].concat(back)
                 .filter((q) => q.w > 0 && q.h > 0).map(logical));
             return;

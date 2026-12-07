@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.6.9-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.7.0-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -201,7 +201,10 @@ There is no visible button for them on the page, so nothing gets in the way. The
 - **Tap the top-right corner** or **hold the controller pressed for 1 s**: diagnosis.
 
 Both corners reach 240 x 180 px into the page (since 0.6.9; 200 x 140 before): the HMI's header strip lies over
-their top ~100 px, its home button in the very corner, so a finger finds them just below it.
+their top ~100 px, its home button in the very corner. Since 0.7.0 the app takes the taps there too while the
+player shows (`"column": "targets"`, kit patch): a finger in the very corner, on the HMI's home button, opens the
+settings instead of leaving the app. Home is still drawn (the HMI's strip lies over the page), it only does nothing
+there; MENU, BACK and the steering wheel still leave the app, and with a settings sheet open home works as usual.
 
 **Quick tour** (since 0.6.9): on the first start a dark see-through layer over the player marks each of the two
 corners as a quarter circle out of the screen's corner (inside the corner's 240 x 180 px) and says, in the app's

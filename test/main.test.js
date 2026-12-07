@@ -803,3 +803,12 @@ test('main: Kurz erklärt beim ersten Start - Ecken markiert, Tipp schließt und
         require(path.join(APP, 'lang.js')).set('en');      // (the language is the app's own state: back to the default)
     }
 }));
+
+test('main: die Einstellungsecke oben links nimmt auch die Home-Taste der HMI ("column": "targets")', () => {
+    const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
+    const scr = spec.screens.find((s) => s.name === 'PLAYER');
+    assert.strictEqual(scr.column, 'targets');
+    // the corner starts in the screen's very corner: its claim covers home (display.js _columnTargets)
+    const L = require(path.join(APP, 'player.js')).layout(1920, 720, false, {});
+    assert.deepStrictEqual([L.gear.x, L.gear.y], [0, 0]);
+});
