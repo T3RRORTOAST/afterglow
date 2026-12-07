@@ -2,12 +2,13 @@
 /**
  * tour.js - the quick tour on the first start: a dark see-through layer over the player that shows, in the app's
  * language (lang.js: the HMI's, German or English), where the two invisible corners are - top left the settings, top
- * right the diagnosis. Each is marked as a quarter circle out of its corner of the screen, the whole corner a finger
- * reaches (the HMI's header strip lies over its top part, its home button in the very corner).
+ * right the diagnosis. Each is marked as a quarter circle with its icon in the middle. The left one starts right of
+ * the HMI's column (home at its top, the back arrow below): the car's renderer never gives the app a tap there
+ * (touch_area 84,0,1836,720 on iDrive 7), so the mark must not point at it. Both are as big, as the left corner holds.
  *
  *   draw(rec, L, opts) -> { gear, diag, ok }   the layer into rec over the page drawn in layout L (player.js; px of
- *                                              the full screen); opts.headY: where the HMI's header strip ends (the
- *                                              icons sit below it). The rects are where a tap goes: the two corners
+ *                                              the full screen); opts.col: how wide the HMI's column is (px of the
+ *                                              full screen). The rects are where a tap goes: the two corners
  *                                              (L.gear, L.diag: the marks lie inside them) and "Got it".
  *
  * Static, as the page: nothing moves. Under it the page without its text and buttons (main.js: L.show all off),
@@ -40,8 +41,11 @@ const WORDS = {
     hint: 'Tap anywhere or press the controller',
 };
 
-/** the radius of a corner's mark: as big as the corner (L.gear / L.diag) holds */
-function radius(c) { return Math.min(c.w, c.h) - 4; }
+/** the radius of both marks: as big as the left corner holds right of the HMI's column (and the right corner) */
+function radius(L, col) { return Math.min(L.gear.w - col, L.gear.h, L.diag.w, L.diag.h) - 4; }
+
+/** where a quarter circle of radius r looks centred: its centroid, 4r/3pi from the corner on each axis */
+function centre(r) { return 4 * r / (3 * Math.PI); }
 
 function txt(rec, s, x, y, size, c, font, align) {
     const o = { font, literal: true };
@@ -80,18 +84,17 @@ function label(rec, x, y, k, name, how, align) {
 }
 
 function draw(rec, L, opts) {
-    const k = L.k, w = L.w, h = L.h, headY = (opts && opts.headY) || 0;
+    const k = L.k, w = L.w, h = L.h, col = (opts && opts.col) || 0;
     rec.fillRect(0, 0, w, h, SHADE);
-    // the corners: a quarter circle out of each, its icon in the part below the header strip
-    const rg = radius(L.gear), rd = radius(L.diag);
-    mark(rec, L.gear.x, rg, 90, 180, k);
-    mark(rec, L.diag.x + L.diag.w, rd, 180, 270, k);
-    const iy = Math.min(Math.max(headY + 28 * k, 0.6 * rg), rg - 48 * k), ix = 58 * k;
-    slidersIcon(rec, L.gear.x + ix, iy, k);
-    pulseIcon(rec, L.diag.x + L.diag.w - ix, iy, k);
-    // their words under them, at the screen's edges
-    const ly = Math.max(rg, rd) + 74 * k, m = 36 * k;
-    label(rec, L.gear.x + m, ly, k, WORDS.gear, WORDS.gearHow, null);
+    // the corners: a quarter circle out of each (the left one out of the HMI column's edge), its icon in the middle
+    const r = radius(L, col), gx = L.gear.x + col, dx = L.diag.x + L.diag.w, c = centre(r);
+    mark(rec, gx, r, 90, 180, k);
+    mark(rec, dx, r, 180, 270, k);
+    slidersIcon(rec, gx + c, c, k);
+    pulseIcon(rec, dx - c, c, k);
+    // their words under them: left beside the HMI's column, right at the screen's edge
+    const ly = r + 74 * k, m = 36 * k;
+    label(rec, gx + m, ly, k, WORDS.gear, WORDS.gearHow, null);
     label(rec, L.diag.x + L.diag.w - m, ly, k, WORDS.diag, WORDS.diagHow, 'right');
     // the middle: what this is, and the way out
     const cx = w / 2;
@@ -107,4 +110,4 @@ function draw(rec, L, opts) {
 /** what the page under the tour shows: nothing but the scene and the cover */
 const UNDER = { title: false, artist: false, album: false, time: false, buttons: false };
 
-module.exports = { draw, WORDS, UNDER };
+module.exports = { draw, WORDS, UNDER, radius, centre };

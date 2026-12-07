@@ -362,25 +362,5 @@ test('display: Kit führt den Bildschirm - Ansprüche ohne leere Kopfzeile, Cont
         claims.length = 0;
         d._claimTabs(null, null);
         assert.ok(!claims[0].map(scr).some((q) => Math.round(q.x) === 0), 'without a sheet the column is the HMI\'s');
-        // "column": "targets": a page target reaching into the column (top left: over home) claims that part, a tap
-        // on home runs it (now-playing patch); a target right of the column claims nothing more
-        d.screen = Object.assign({}, d.screen, { column: 'targets' });
-        const gx = (0 - pl.ox) / pl.scale, gy = (0 - pl.oy) / pl.scale;
-        d.pageTargets = [{ x: gx, y: gy, w: 240 / pl.scale, h: 180 / pl.scale, key: 'settings', run: () => ran.push('settings') },
-            { x: 100, y: 100, w: 90, h: 90, key: 'play', run: () => ran.push('play') }];
-        claims.length = 0;
-        d._claimTabs(null, null);
-        const cols = claims[0].map(scr).filter((q) => Math.round(q.x) === 0);
-        assert.strictEqual(cols.length, 1, JSON.stringify(claims[0].map(scr)));
-        assert.deepStrictEqual([cols[0].y, cols[0].w, cols[0].h].map(Math.round), [0, 84, 180], 'home and the column down to the corner\'s end');
-        d._touch(1, lx, hy); d._touch(3, lx, hy);
-        await wait(10);
-        assert.deepStrictEqual(ran, ['play', 'settings'], 'a tap on home: the corner\'s target');
-        // a sheet over it: the column as before (back), home not claimed
-        d.sheet = { draw: () => [], back: () => null };
-        claims.length = 0;
-        d._claimTabs(null, null);
-        assert.ok(!claims[0].map(scr).some((q) => Math.round(q.x) === 0 && q.y < 90), 'home the HMI\'s over a sheet');
-        d.sheet = null;
     } finally { d.gpu.close(); clearInterval(d.keepTimer); }
 });

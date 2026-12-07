@@ -59,6 +59,7 @@ const LONG_MS = 1000;                            // a press held this long opens
 // round it showed where that column ends)
 const SHEET_THEME = { bg: '#000000', text: '#eceef2', dim: '#8a8f99', sel: '#4c7fd6', accent: '#4c7fd6' };
 const HMI_HEAD_PX = 100;                         // the HMI's header strip over the full screen, screen px (with a margin)
+const HMI_COL_PX = 84;                           // the HMI's column (home, back arrow) at the left, screen px: never the app's
 const SHEET_W = 1280;                            // the settings list's column (page px), centred: not across the whole wide screen
 const SETTINGS_TRIES = 10, SETTINGS_RETRY_MS = 150; // the settings sheet: tried again this often while the renderer isn't ready
 const BUTTONS = ['prev', 'play', 'next'];        // the controller's ring, left to right
@@ -681,7 +682,7 @@ mgu.run({
                 if (tourShown) {
                     // the quick tour over the page: its marks and "Got it" are the only targets (a tap elsewhere: ctx.onTap)
                     sr.targets.length = 0;
-                    const T = tour.draw(sr, LA, { headY: HMI_HEAD_PX });
+                    const T = tour.draw(sr, LA, { col: HMI_COL_PX });
                     sr.target(T.gear.x, T.gear.y, T.gear.w, T.gear.h, () => closeTour('settings'), 'tour_settings');
                     sr.target(T.diag.x, T.diag.y, T.diag.w, T.diag.h, () => closeTour('diag'), 'tour_diag');
                     sr.target(T.ok.x, T.ok.y, T.ok.w, T.ok.h, () => closeTour(), 'tour_ok');

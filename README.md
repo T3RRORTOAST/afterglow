@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.7.0-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.7.1-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -201,13 +201,13 @@ There is no visible button for them on the page, so nothing gets in the way. The
 - **Tap the top-right corner** or **hold the controller pressed for 1 s**: diagnosis.
 
 Both corners reach 240 x 180 px into the page (since 0.6.9; 200 x 140 before): the HMI's header strip lies over
-their top ~100 px, its home button in the very corner. Since 0.7.0 the app takes the taps there too while the
-player shows (`"column": "targets"`, kit patch): a finger in the very corner, on the HMI's home button, opens the
-settings instead of leaving the app. Home is still drawn (the HMI's strip lies over the page), it only does nothing
-there; MENU, BACK and the steering wheel still leave the app, and with a settings sheet open home works as usual.
+their top ~100 px, its home button in the very corner, so a finger finds them just below it. The HMI's column at the
+far left (x 0..84: home at the top, the back arrow below) always stays the HMI's: the car's renderer never gives an app
+a tap there (`touch_area` 84,0,1836,720 on iDrive 7), so a finger on home still leaves the app (tried in 0.7.0).
 
 **Quick tour** (since 0.6.9): on the first start a dark see-through layer over the player marks each of the two
-corners as a quarter circle out of the screen's corner (inside the corner's 240 x 180 px) and says, in the app's
+corners as a quarter circle with its icon in the middle (since 0.7.1 the left one starts right of the HMI's column,
+so it does not point at home) and says, in the app's
 language (German or English, as the HMI), what they open. "Got it", a tap anywhere or
 the controller closes it for good (hidden setting `tourSeen`); a tap on a mark, or the controller pushed up, opens
 that page straight away. Only on the renderer's full screen.

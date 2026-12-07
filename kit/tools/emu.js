@@ -462,9 +462,10 @@ function touch(m) {
                 toApp(msg(E.CLOSED, [])); c.visible = false; c.cache.show = msg(M.SHOW, [0]); state(c); connChanged();
             }
         }
-        // the HMI's own column (the app's surface leaves it see-through): home at the top, back below - unless the
-        // app claims the spot (as on the car: a claimed gesture never reaches the HMI; "column": "targets")
-        const col = !mine && x < BACK_COL.w && y < BACK_COL.h;
+        // the HMI's own column (the app's surface leaves it see-through): home at the top, back below. Always the HMI's,
+        // claimed or not: the car's renderers only let apps claim touch_area 84,0,1836,720 on iDrive 7 (mgu-render
+        // main.c touch_defaults), so a claim reaching in here is cut off there (Afterglow 0.7.0 in the car)
+        const col = x < BACK_COL.w && y < BACK_COL.h;
         if (col) {
             const a = y < BACK_COL.head ? 'home' : 'back';
             toChild({ t: 'hmi', a }); appLog('info', 'HMI: ' + a);

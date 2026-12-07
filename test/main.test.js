@@ -804,11 +804,25 @@ test('main: Kurz erklärt beim ersten Start - Ecken markiert, Tipp schließt und
     }
 }));
 
-test('main: die Einstellungsecke oben links nimmt auch die Home-Taste der HMI ("column": "targets")', () => {
-    const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
-    const scr = spec.screens.find((s) => s.name === 'PLAYER');
-    assert.strictEqual(scr.column, 'targets');
-    // the corner starts in the screen's very corner: its claim covers home (display.js _columnTargets)
-    const L = require(path.join(APP, 'player.js')).layout(1920, 720, false, {});
-    assert.deepStrictEqual([L.gear.x, L.gear.y], [0, 0]);
+test('Kurz erklärt: nichts zeigt in die HMI-Spalte (Home, Zurück), die Symbole mittig in den Viertelkreisen', () => {
+    // the car's renderer never gives the app a tap at x < 84 (touch_area on iDrive 7): no mark, icon or word there
+    const tour = require(path.join(APP, 'tour.js'));
+    const L = { k: 1, w: 1920, h: 720, gear: { x: 0, y: 0, w: 240, h: 180 }, diag: { x: 1680, y: 0, w: 240, h: 180 } };
+    const xs = [], arcs = [];
+    const rec = {
+        fillRect() {}, roundRect() {},
+        arc(cx, cy, r0, r1, a0, a1) { arcs.push({ cx, r1, a0, a1 }); },
+        text(s, x, y, size, c, o) { if (!(o && o.align)) xs.push(['text ' + s, x]); },
+        line(x0, y0, x1) { xs.push(['line', Math.min(x0, x1)]); },
+        circle(x, y, r) { xs.push(['circle', x - r]); },
+        polyline(pts) { xs.push(['polyline', Math.min.apply(null, pts.map((p) => p[0]))]); },
+    };
+    tour.draw(rec, L, { col: 84 });
+    xs.forEach(([what, x]) => assert.ok(x >= 84, what + ' at x ' + x));
+    const left = arcs.filter((a) => a.a0 === 90), right = arcs.filter((a) => a.a0 === 180);
+    assert.ok(left.length && left.every((a) => a.cx === 84), 'the left mark out of the column\'s edge');
+    assert.ok(right.every((a) => a.cx === 1920), 'the right one out of the screen\'s corner');
+    assert.strictEqual(Math.max.apply(null, left.map((a) => a.r1)), Math.max.apply(null, right.map((a) => a.r1)), 'both as big');
+    const r = tour.radius(L, 84), c = tour.centre(r);
+    assert.ok(Math.abs(c - 0.424 * r) < 1, 'the icons at the quarter circle\'s centroid');
 });
