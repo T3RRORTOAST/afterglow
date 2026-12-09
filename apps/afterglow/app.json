@@ -2,7 +2,7 @@
   "id": "afterglow",
   "title": "Afterglow",
   "description": "Your music, in colour. Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -63,6 +63,10 @@
       "_optional": "the HMI display language (English or German), read only; without it: the language setting, else English",
       "_instances": "HMI_CID",
       "currentDisplayLanguage": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle": {
+      "_optional": "Tag oder Nacht nach dem Auto: dämpft nachts helle Farben (nur lesend)",
+      "statusDayNightChangeOver": "rs"
     }
   },
   "screens": [
@@ -300,6 +304,54 @@
       }
     },
     {
+      "key": "nightMode",
+      "label": "Dim bright colours at night",
+      "section": "Night",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Automatic (when the car switches to night)"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ]
+    },
+    {
+      "key": "nightStrength",
+      "label": "Strength",
+      "section": "Night",
+      "type": "choice",
+      "default": "soft",
+      "options": [
+        [
+          "soft",
+          "Gentle"
+        ],
+        [
+          "strong",
+          "Strong"
+        ]
+      ],
+      "when": {
+        "nightMode": "auto"
+      }
+    },
+    {
+      "key": "nightTest",
+      "label": "Test: simulate night",
+      "section": "Night",
+      "type": "bool",
+      "default": false,
+      "when": {
+        "nightMode": "auto"
+      },
+      "_comment": "TEMPORARY for the car test by day: out again before main (see night.js)"
+    },
+    {
       "key": "idle",
       "label": "Cover only when unused",
       "section": "Idle mode",
@@ -442,7 +494,14 @@
       "Album": "Album",
       "Time line": "Zeitleiste",
       "Buttons": "Bedienknöpfe",
-      "Button side": "Seite der Bedienknöpfe (Klassik)"
+      "Button side": "Seite der Bedienknöpfe (Klassik)",
+      "Dim bright colours at night": "Helle Farben nachts dämpfen",
+      "Automatic (when the car switches to night)": "Automatisch (wenn das Auto auf Nacht schaltet)",
+      "Strength": "Stärke",
+      "Gentle": "Sanft",
+      "Strong": "Stark",
+      "Night": "Nacht",
+      "Test: simulate night": "Test: Nacht simulieren"
     }
   }
 }

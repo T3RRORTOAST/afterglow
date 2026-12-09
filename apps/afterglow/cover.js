@@ -16,6 +16,7 @@
 const decoder = require('./decode');
 const I = require('./img');
 const slice = require('./slice');
+const night = require('./night');
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_SCENES = 12;
@@ -173,9 +174,11 @@ class Covers {
             }
             if (F) I.hfade(bg, F.x0, F.x1, fadeTo, y0, y1);
             I.bottomShade(bg, bs, y0, y1);
+            night.rows(bg, L.night, y0, y1);            // (the night mode: last, on what the page shows)
             if (plain) {
                 if (F) I.hfade(plain, F.x0, F.x1, fadeTo, y0, y1);
                 I.bottomShade(plain, bs, y0, y1);
+                night.rows(plain, L.night, y0, y1);
             }
             yield;
         }
@@ -251,6 +254,7 @@ class Covers {
                 if (sh && sh.alpha > 0) I.shadow(bg, c.x, c.y + (sh.dy || 0), c.size, c.r || 0, sh.blur || 0, sh.alpha, y0, y1);
                 I.paste(bg, ph, c.x, c.y, c.r || 0, y0, y1);
             }
+            night.rows(bg, L.night, y0, y1);
             yield;
         }
         return bg;

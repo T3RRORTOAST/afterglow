@@ -38,6 +38,7 @@ const DE = {
     'Display': 'Darstellung',
     'Glow': 'Glow',
     'Idle mode': 'Ruhemodus',
+    'Night': 'Nacht',
     'General': 'Allgemein',
     // the page "Customise player" (a group of settings) and its sections
     'Customise player': 'Player anpassen',
@@ -64,6 +65,12 @@ const DE = {
     'In the Night design': 'Im Design Nacht',
     'Faint halo round the cover': 'Leichter Schein ums Cover',
     'Full glow': 'Voller Glow',
+    'Dim bright colours at night': 'Helle Farben nachts dämpfen',
+    'Automatic (when the car switches to night)': 'Automatisch (wenn das Auto auf Nacht schaltet)',
+    'Strength': 'Stärke',
+    'Gentle': 'Sanft',
+    'Strong': 'Stark',
+    'Test: simulate night': 'Test: Nacht simulieren',      // TEMPORARY (night.js): out before main
     'Cover only when unused': 'Nur Cover, wenn unbenutzt',
     'After': 'Nach',
     'Elements': 'Elemente',

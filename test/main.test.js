@@ -42,7 +42,7 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour, nightMode: o.nightMode, nightStrength: o.nightStrength, nightTest: o.nightTest })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
         display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
@@ -675,6 +675,33 @@ test('main: Glow auf dem nativen Renderer - Wolken und Cover-Fronten im Bild, Bi
     await impl.start(st3.ctx);
     for (let i = 0; i < 4; i++) { await wait(120); cv = await frame(st3); }
     assert.strictEqual(Array.from(cv.words()).indexOf(OP.TRIS), -1);
+}));
+
+test('main: Nacht simulieren - die Szenen ohne grelle Töne, aus: wie bisher', () => withTimers(async () => {
+    const N = require(path.join(APP, 'night.js'));
+    const maxB = (id) => {
+        const d = imageById.get(id).data;
+        let m = 0;
+        for (let i = 0; i < d.length; i += 4) {
+            const r = d[i], g = d[i + 1], b = d[i + 2], hi = Math.max(r, g, b), B = (((r * 77 + g * 150 + b * 29) >> 8) + hi) >> 1;
+            if (B > m) m = B;
+        }
+        return m;
+    };
+    const run = async (o) => {
+        const st = fakeCtx(Object.assign({ full: true, glow: 'off', gpu: { native: true, pixmaps: true, fps: () => {} } }, o));
+        await impl.start(st.ctx);
+        let cv = null;
+        for (let i = 0; i < 10; i++) { await wait(120); cv = await frame(st); }
+        const has = (id) => Array.from(cv.words()).indexOf(id) >= 0;
+        return maxB(has(7102) ? 7102 : 7104);
+    };
+    const nightMax = await run({ nightTest: true });
+    assert.ok(nightMax <= N.LEVELS.soft.max + 2, 'night: brightest ' + nightMax);
+    const strongMax = await run({ nightTest: true, nightStrength: 'strong' });
+    assert.ok(strongMax <= N.LEVELS.strong.max + 2, 'strong: brightest ' + strongMax);
+    const offMax = await run({ nightTest: true, nightMode: 'off' });
+    assert.ok(offMax > nightMax, 'off: as by day (' + offMax + ')');
 }));
 
 test('main: verdeckt (Rückfahrkamera) baut keine Szenen für die Standardansicht - zurück zeigt die Vollbild-Szenen sofort', () => withTimers(async () => {

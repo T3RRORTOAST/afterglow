@@ -301,7 +301,7 @@ test('Einstellungsblatt: Abschnitte über der ersten angebotenen Zeile, Version 
     };
     const sh = listSheet(settings, 'Settings', { version: '9.9.9', heading: true, theme: { sel: '#4c7fd6' }, words: { Version: 'Version' } });
     let rows = sh.rows();
-    assert.deepStrictEqual(rows.filter((r) => r.section).map((r) => r.section), ['Display', 'Glow', 'Idle mode', 'General']);
+    assert.deepStrictEqual(rows.filter((r) => r.section).map((r) => r.section), ['Display', 'Glow', 'Night', 'Idle mode', 'General']);
     assert.strictEqual(rows[0].label, 'Design');
     assert.strictEqual(rows[1].label, 'Customise player', 'the page "Customise player" under the design');
     assert.strictEqual(rows[1].kind, 'more'); assert.ok(!rows[1].section);

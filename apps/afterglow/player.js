@@ -21,6 +21,7 @@
  */
 const { clamp, ease } = require('./fmt');
 const designs = require('./designs');
+const night = require('./night');
 const glow = require('./glow');
 
 const HAIR_TRACK = [255, 255, 255, 26];    // .10
@@ -43,7 +44,7 @@ function layout(w, h, idle, opts) {
     const show = Object.assign({}, designs.ALL);
     if (o.show) Object.keys(show).forEach((key) => { if (o.show[key] === false) show[key] = false; });
     const L = Object.assign({}, A, {
-        key: (idle ? 'idle-' : 'awake-') + tag + w + 'x' + h,
+        key: (idle ? 'idle-' : 'awake-') + tag + w + 'x' + h + (o.night && night.LEVELS[o.night] ? '-night-' + o.night : ''),
         w, h, k, design: id, side: A.side || 'right', ink, show,
         // invisible corners (no icon on the page): top right the diagnosis, top left the settings. The HMI's header
         // strip (~100 px, its home button in the very corner) lies over their top: 0.6.9 makes them reach further
@@ -54,13 +55,15 @@ function layout(w, h, idle, opts) {
     });
     // the dark ink: the scene lightened (cover.js lift: towards white), no vignette; a design may say more (A.dark)
     if (ink === 'dark' && !idle) Object.assign(L, { bright: 1, sat: 1.25, vignette: 0, bottomShade: 0, lift: 0.45 }, A.dark || {});
+    // the night mode (night.js): bright tones of the scene darker (cover.js), the text less bright (draw)
+    L.night = o.night && night.LEVELS[o.night] ? night.LEVELS[o.night] : null;
     if (idle) {
-        const night = id === 'nacht';
+        const black = id === 'nacht';
         Object.assign(L, {
-            bg: night ? 'solid' : undefined, bgColor: night ? [0, 0, 0] : undefined, fade: null, disc: null, lift: 0,
-            bright: 0.32, sat: 1.4, vignette: night ? 0 : 0.45, bottomShade: 0,
+            bg: black ? 'solid' : undefined, bgColor: black ? [0, 0, 0] : undefined, fade: null, disc: null, lift: 0,
+            bright: 0.32, sat: 1.4, vignette: black ? 0 : 0.45, bottomShade: 0,
             cover: { x: (w - 560 * k) / 2, y: (h - 560 * k) / 2, size: 560 * k, r: 24 * k },
-            shadow: night ? null : { dy: 48 * k, blur: 140 * k, alpha: 0.7 },
+            shadow: black ? null : { dy: 48 * k, blur: 140 * k, alpha: 0.7 },
         });
     }
     return L;
@@ -200,9 +203,10 @@ function draw(rec, L, model, st, ids, actions, hl) {
     // 1b. the glow, and the cover again over it
     if (ids && ids.glow) glowLayer(rec, L, ids.glow, ids.fronts, idle, st && st.xfade);
     // 2. overlay
-    if (idle < 1) { rec.alpha(1 - idle); designs.D[L.design || 'klassik'].draw(rec, L, model || {}, hl); }
+    const ink = L.night ? L.night.text : 1;
+    if (idle < 1) { rec.alpha((1 - idle) * ink); designs.D[L.design || 'klassik'].draw(rec, L, model || {}, hl); }
     // 3. idle hairline
-    if (idle > 0) { rec.alpha(idle); hairline(rec, L, model); }
+    if (idle > 0) { rec.alpha(idle * ink); hairline(rec, L, model); }
     rec.alpha(1);
     // 4. targets, always (a press in idle mode wakes the page)
     const press = (key) => () => { if (actions && actions.press) actions.press(key); };

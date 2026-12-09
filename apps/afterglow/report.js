@@ -58,6 +58,7 @@ function sourceRows(src, now) {
         rows.push(['Letzter Befehl', call ? call.what + ' ' + call.verdict + ', ' + age(call.at) : '–']);
     }
     rows.push(['Darstellung', info.mode()], ['Renderer', info.renderer()]);
+    if (info.night) rows.push(['Tag/Nacht', info.night()]);
     return rows;
 }
 

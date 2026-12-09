@@ -40,6 +40,7 @@ const { Hitch, watchGc } = require('./hitch');
 const lang = require('./lang');
 const I = require('./img');
 const tour = require('./tour');
+const night = require('./night');
 const { headFormat } = report;
 
 const W = 1600, H = 520;                         // the app's logical page (software path, DIAG)
@@ -69,6 +70,7 @@ const MEM_LOG_MS = 60000;                         // and logged this often
 const SCENE_SLICE_MS = 6;                         // scene building per turn of the event loop (slice.js)
 const PROBE_IDLE_MS = 30000;                     // the media probe stops this long after the diagnosis closed
 const HMS = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
+const VEHICLE = 'de.bmw.infotainment.vehicle.Vehicle';        // statusDayNightChangeOver: the car's day or night
 const REPORT_FIRST_MS = 90000;                   // the report file: first written this long after the start,
 const REPORT_MS = 10 * 60000;                    // then this often (and every 10 s while the diagnosis shows)
 const HMICTX = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';   // currentDisplayLanguage: the page's language
@@ -261,9 +263,18 @@ mgu.run({
          * "Customise player" (app.json group): the overlay's ink - light, dark, or by the cover (auto: dark on a light
          * cover; for the scenes of a new cover its own, for the overlay the cover shown) - and what it draws (show…).
          */
+        /*
+         * The night mode (night.js): at night bright tones darker, the dark ones as they are. "auto" (default) follows the
+         * car's own day/night verdict (SOME/IP, carNight: null while not known = day). TEMPORARY: "nightTest" (Simulate
+         * night) for the car test by day - out again before main.
+         */
+        let carNight = null, carNightAt = 0;
+        const nightNow = () => carNight === true || settings.get('nightTest') === true;
+        const nightLevel = () => night.level(settings.get('nightMode'), settings.get('nightStrength'), nightNow());
         const inkFor = (e) => {
             const v = settings.get('ink') || 'auto';     // (the default: by the cover)
             if (v === 'dark') return 'dark';
+            if (v === 'auto' && nightLevel()) return 'light';   // at night no light plane under a light cover (it dazzles)
             if (v !== 'auto' || !e || !e.base) return 'light';
             if (e.luma === undefined) { const a = I.average(e.base); e.luma = 0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2]; }
             return e.luma >= AUTO_DARK_LUMA ? 'dark' : 'light';
@@ -272,7 +283,7 @@ mgu.run({
             album: settings.get('showAlbum') !== false, time: settings.get('showTime') !== false, buttons: settings.get('showButtons') !== false });
         const buttonsShown = () => settings.get('showButtons') !== false;
         const layoutOpts = (e) => ({ design: settings.get('design') || 'klassik', side: settings.get('side') === 'left' ? 'left' : 'right',
-            ink: inkFor(e === undefined ? heldEntry : e), show: showOpts() });
+            ink: inkFor(e === undefined ? heldEntry : e), show: showOpts(), night: nightLevel() });
         const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
         let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
         /*
@@ -488,6 +499,17 @@ mgu.run({
                 },
             }, log).then((s) => log.info('controller ' + (s.error ? 'not subscribed: ' + s.error : 'subscribed')));
         }
+        if (ctx.signals && ctx.signals.watch) {
+            // the car's day or night (read only): the night mode's "auto"
+            ctx.signals.watch(VEHICLE, '1', {
+                statusDayNightChangeOver: (v) => {
+                    const was = carNight;
+                    carNight = night.fromSignal(v, carNight);
+                    carNightAt = Date.now();
+                    if (carNight !== was) { log.info('day/night: ' + (carNight === true ? 'night' : carNight === false ? 'day' : 'not known')); kick(); }
+                },
+            }, log).then((s) => log.info('day/night ' + (s.error ? 'not subscribed: ' + s.error : 'subscribed')));
+        }
         ui.onClick('BTN_DIAG', () => (diagOn ? closeDiag() : openDiag()));
         // the controller to this page while it shows full-screen on the renderer (BACK and MENU still work)
         function sync() {
@@ -686,7 +708,8 @@ mgu.run({
                     prev: st.xfade ? { awake: fr(V.fa, V.ca), idle: fr(V.fi, V.ci) } : null,
                 };
                 palShown = st.xfade && prevPal ? glow.mix(prevPal, pal, ease(st.xfade.t)) : pal;
-                ids.glow = { pal: palShown, t: glowTime(now),
+                const NL = LA.night;
+                ids.glow = { pal: NL ? palShown.map((c) => night.color(c, NL)) : palShown, t: glowTime(now),
                     mode: glowSetting(), night: settings.get('glowNight'), LI };
             } else palShown = null;
             const model = st.animating || lit || scrub ? m : stepped(m);
@@ -748,6 +771,10 @@ mgu.run({
                 i.pixmaps ? 'Pixmaps ' + i.pixmapSide : 'ohne Pixmaps', i.frontGate ? 'Gate' : ''].filter(Boolean).join(', ');
         };
         const info = { version: spec.version || '?', startedAt, renderer, hitch: () => meter.rows(),
+            night: () => 'Auto ' + (carNight === true ? 'Nacht' : carNight === false ? 'Tag' : 'kein Signal')
+                + (carNightAt ? ' (' + Math.round((Date.now() - carNightAt) / 1000) + ' s her)' : '')
+                + (settings.get('nightTest') === true ? ', Test: Nacht simuliert' : '')
+                + ', Nachtmodus ' + (nightLevel() ? ({ soft: 'sanft', strong: 'stark' })[nightLevel()] + ' an' : (settings.get('nightMode') === 'off' ? 'aus' : 'bereit')),
             mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
                 + ', Design ' + P.NAMES[Math.max(0, P.DESIGNS.indexOf(layoutOpts().design))] + (layoutOpts().side === 'left' ? ', Knöpfe links' : '')
                 + ', Elemente ' + ({ light: 'hell', dark: 'dunkel', auto: 'auto' }[settings.get('ink')] || 'auto')

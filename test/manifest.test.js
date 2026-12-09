@@ -20,7 +20,9 @@ test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfa
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
     const { TARGETS } = require(path.join(APP, 'probe.js'));
     const { AM, AM_INSTANCE, AM_METHODS } = require(path.join(APP, 'players.js'));
-    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU].concat(TARGETS.map((t) => t.iface), [AM, HMICTX]));
+    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU].concat(TARGETS.map((t) => t.iface), [AM, HMICTX, 'de.bmw.infotainment.vehicle.Vehicle']));
+    // the car's day or night (night.js): read only
+    assert.deepStrictEqual(spec.signals['de.bmw.infotainment.vehicle.Vehicle'], { _optional: spec.signals['de.bmw.infotainment.vehicle.Vehicle']._optional, statusDayNightChangeOver: 'rs' });
     // the HMI's display language (lang.js): read only
     assert.deepStrictEqual(Object.keys(spec.signals[HMICTX]).sort(), ['_instances', '_optional', 'currentDisplayLanguage']);
     assert.strictEqual(spec.signals[HMICTX].currentDisplayLanguage, 'rs');
