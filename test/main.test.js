@@ -677,6 +677,35 @@ test('main: Glow auf dem nativen Renderer - Wolken und Cover-Fronten im Bild, Bi
     assert.strictEqual(Array.from(cv.words()).indexOf(OP.TRIS), -1);
 }));
 
+test('main: verdeckt (Rückfahrkamera) baut keine Szenen für die Standardansicht - zurück zeigt die Vollbild-Szenen sofort', () => withTimers(async () => {
+    const gpu = { native: true, pixmaps: true, fps: () => {} };
+    const st = fakeCtx({ full: true, glow: 'lively', gpu });
+    await impl.start(st.ctx);
+    let cv = null;
+    for (let i = 0; i < 8; i++) { await wait(120); cv = await frame(st); }
+    const has = (c, id) => Array.from(c.words()).indexOf(id) >= 0;
+    const a = has(cv, 7102) ? 7102 : 7104;
+    const before = imageById.get(a), w0 = before.w, ver0 = before.ver;
+    const built = () => st.logs.filter((l) => /^scenes: /.test(l)).length;
+    const n0 = built();
+    // the camera covers the player: no focus, the renderer lets the page go (software / standard, as in the car's log)
+    st.ctx.ui.hasFocus = () => false;
+    const full = st.ctx.canvas, place = st.ctx.display.place;
+    st.ctx.display.place = null;
+    st.ctx.canvas = (w, h) => { const r = full(w, h); r.place = null; return r; };
+    for (let i = 0; i < 30; i++) { await wait(100); await frame(st); }
+    assert.strictEqual(built(), n0, 'no scenes built while covered: ' + st.logs.filter((l) => /^scenes: /.test(l)).join(' / '));
+    assert.strictEqual(imageById.get(a).w, w0, 'the full-screen scene is kept');
+    assert.strictEqual(imageById.get(a).ver, ver0, 'and not set again');
+    // back: the same scenes at once, nothing built again
+    st.ctx.ui.hasFocus = () => true;
+    st.ctx.display.place = place;
+    st.ctx.canvas = full;
+    for (let i = 0; i < 6; i++) { await wait(100); cv = await frame(st); }
+    assert.ok(has(cv, a), 'the full-screen scene drawn on return');
+    assert.strictEqual(built(), n0, 'nothing rebuilt on return');
+}));
+
 test('main: neues Cover in den anderen Bildsatz, das alte bleibt für die Überblendung ohne zweiten Upload und geht danach', () => withTimers(async () => {
     const gpu = { native: true, pixmaps: true, fps: () => {} };
     const st = fakeCtx({ full: true, glow: 'lively', gpu });

@@ -596,6 +596,11 @@ mgu.run({
             if (inkFor(e) !== LA.ink) { const lo = layoutOpts(e); LA = P.layout(LA.w, LA.h, false, lo); LI = P.layout(LI.w, LI.h, true, lo); }
             const key = (e ? e.id : 'none') + '|' + LA.key + (withGlow ? '|glow' : '');
             if (key === shownKey || sceneBusy) return;
+            // not while the page is covered (the reverse camera, another app, an HMI popup): the renderer lets it go
+            // and the page falls to the standard view meanwhile. Scenes built for that went into the same slots, and
+            // back on the full screen they were stretched over it until the full ones were built again (~3 s on the
+            // car: the cover smaller, shifted, striped). The scenes shown stay as they are.
+            if (!playerShown()) return;
             sceneBusy = true;
             const t0 = Date.now(), built0 = covers.built, keepBg = { keepBg: withGlow }, got = {};
             // band by band in slices of ~6 ms (slice.js), the page drawing on between them: on the car the four took
@@ -611,6 +616,7 @@ mgu.run({
             }
             const done = (err) => {
                 if (err) { covers.dropBgs(); log.error('player scene', err); }
+                else if (!playerShown()) log.info('scenes: dropped (the page was covered meanwhile)');   // (built again when it shows)
                 else try { commit(); } catch (e2) { log.error('player scene', e2); }
                 sceneBusy = false;
                 kick();
