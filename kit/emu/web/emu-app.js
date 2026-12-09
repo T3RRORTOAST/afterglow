@@ -349,6 +349,7 @@ function buildSettings() {
   const f = $('#settings');
   f.replaceChildren();
   for (const s of S.spec.settings || []) {
+    if (s.type === 'action') continue;                   // (a row of the settings sheet that only does something)
     const id = 'set-' + s.key;
     let c;
     if (s.type === 'bool') c = el('input', { type: 'checkbox', id });

@@ -804,33 +804,37 @@ test('main: Kurz erklärt beim ersten Start - Ecken markiert, Tipp schließt und
     }
 }));
 
-test('main: "Kurz erklärt erneut zeigen" schließt die Einstellungen und zeigt die Anleitung noch einmal', () => withTimers(async () => {
+test('main: "Kurz erklärt erneut zeigen" ist ein Eintrag ohne Schalter: vergisst "gesehen", schließt die Einstellungen, zeigt die Anleitung', () => withTimers(async () => {
     const st = fakeCtx({ full: true });                              // seen already
+    const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
     const vals = { demo: 'on', idle: true, tourSeen: true }, fns = [];
-    st.ctx.settings = { get: (k) => vals[k], set: (k, v) => { vals[k] = v; fns.forEach((fn) => fn(k, v)); }, onChange: (fn) => fns.push(fn), schema: [] };
-    let closed = 0, sheet = null;
-    st.ctx.display.closeSheet = () => { closed++; if (sheet && sheet.onClose) sheet.onClose(); };   // as the kit's display
+    st.ctx.settings = { get: (k) => vals[k], set: (k, v) => { vals[k] = v; fns.forEach((fn) => fn(k, v)); }, onChange: (fn) => fns.push(fn),
+        schema: spec.settings, display: (k) => String(vals[k]) };
+    let sheet = null;
     st.ctx.sheet = (sh) => { sheet = sh; return true; };
     await impl.start(st.ctx);
     await wait(250);
     let cv = await frame(st);
     assert.ok(cv.said.indexOf('Quick tour') < 0, 'not on start');
     target(cv, 'settings').run();                                     // the settings open
-    st.ctx.settings.set('tourAgain', true);                            // the switch in "General"
-    assert.strictEqual(vals.tourAgain, false, 'the switch goes back off');
-    assert.strictEqual(vals.tourSeen, false);
-    assert.strictEqual(closed, 1, 'the settings close');
+    const rows = sheet.rows(), at = rows.findIndex((r) => r.label === 'Show quick tour again');
+    assert.ok(at >= 0, 'in the list');
+    assert.strictEqual(rows[at].kind, null, 'a plain entry: no switch');
+    sheet.focus = at;
+    assert.strictEqual(sheet.choose(), 'close', 'the settings close');
+    assert.strictEqual(vals.tourSeen, false, '"seen" forgotten');
+    assert.ok(!('tourAgain' in vals), 'nothing saved for the entry');
+    sheet.onClose();                                                  // (the kit's display, on 'close')
     cv = await frame(st);
     assert.ok(cv.said.indexOf('Quick tour') >= 0, 'the tour again');
     target(cv, 'tour_ok').run();
     assert.strictEqual(vals.tourSeen, true, 'seen again');
-    const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
     const s = spec.settings.find((x) => x.key === 'tourAgain');
-    assert.ok(s && !s.hidden && s.type === 'bool' && s.default === false && s.section === 'General');
+    assert.ok(s && !s.hidden && s.type === 'action' && !('default' in s) && s.section === 'General');
 }));
 
-test('Kurz erklärt: nichts zeigt in die HMI-Spalte (Home, Zurück), die Symbole mittig in den Viertelkreisen', () => {
-    // the car's renderer never gives the app a tap at x < 84 (touch_area on iDrive 7): no mark, icon or word there
+test('Kurz erklärt: Viertelkreise aus den Bildschirmecken, Symbol und Worte rechts der HMI-Spalte (Home, Zurück)', () => {
+    // the car's renderer never gives the app a tap at x < 84 (touch_area on iDrive 7): no icon or word there
     const tour = require(path.join(APP, 'tour.js'));
     const L = { k: 1, w: 1920, h: 720, gear: { x: 0, y: 0, w: 240, h: 180 }, diag: { x: 1680, y: 0, w: 240, h: 180 } };
     const xs = [], arcs = [];
@@ -845,9 +849,12 @@ test('Kurz erklärt: nichts zeigt in die HMI-Spalte (Home, Zurück), die Symbole
     tour.draw(rec, L, { col: 84 });
     xs.forEach(([what, x]) => assert.ok(x >= 84, what + ' at x ' + x));
     const left = arcs.filter((a) => a.a0 === 90), right = arcs.filter((a) => a.a0 === 180);
-    assert.ok(left.length && left.every((a) => a.cx === 84), 'the left mark out of the column\'s edge');
+    assert.ok(left.length && left.every((a) => a.cx === 0), 'the left mark out of the screen\'s corner, full screen');
     assert.ok(right.every((a) => a.cx === 1920), 'the right one out of the screen\'s corner');
     assert.strictEqual(Math.max.apply(null, left.map((a) => a.r1)), Math.max.apply(null, right.map((a) => a.r1)), 'both as big');
-    const r = tour.radius(L, 84), c = tour.centre(r);
-    assert.ok(Math.abs(c - 0.424 * r) < 1, 'the icons at the quarter circle\'s centroid');
+    const r = tour.radius(L), at = tour.spot(r, 84, 1), H = tour.HALF;
+    assert.strictEqual(r, 176, 'as big as the corner holds');
+    assert.ok(at.x - H.w > 84, 'the icon right of the column');
+    assert.ok(Math.hypot(at.x + H.w, at.y + H.h) <= r - 11, 'clear of the mark\'s edge');
+    assert.ok(at.y > 0.45 * r, 'low in the mark, away from the very corner');
 });

@@ -476,7 +476,8 @@ class Widget {
 function wireSettings(ctx) {
     const { ui, settings } = ctx;
     // hidden settings (kept by the app itself, never on a screen) have no component to look up
-    const schema = settings.schema.filter((s) => !s.hidden);
+    // (an "action" is a row of the renderer's settings sheet only, sheet.js: nothing to show on the HMI's screen)
+    const schema = settings.schema.filter((s) => !s.hidden && s.type !== 'action');
     // the settings screen, or an app's own menu screen that shows them ("settings": true)
     if (!schema.length || !schema.some((s) => ui.comp('SET_' + s.key.toUpperCase()))) return;
     // choice / number settings are drop-downs (kit/tools/build.py): their rows are the values in this order

@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.7.2-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.7.3-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -206,8 +206,8 @@ far left (x 0..84: home at the top, the back arrow below) always stays the HMI's
 a tap there (`touch_area` 84,0,1836,720 on iDrive 7), so a finger on home still leaves the app (tried in 0.7.0).
 
 **Quick tour** (since 0.6.9): on the first start a dark see-through layer over the player marks each of the two
-corners as a quarter circle with its icon in the middle (since 0.7.1 the left one starts right of the HMI's column,
-so it does not point at home) and says, in the app's
+corners as a quarter circle out of the screen's corner (inside the corner's 240 x 180 px), its icon in the middle of
+the part a finger can use - on the left right of the HMI's column, so it does not point at home - and says, in the app's
 language (German or English, as the HMI), what they open. "Got it", a tap anywhere or
 the controller closes it for good (hidden setting `tourSeen`); a tap on a mark, or the controller pushed up, opens
 that page straight away. Only on the renderer's full screen. "Show quick tour again" in the settings (General) shows it once more.
@@ -223,7 +223,7 @@ that page straight away. Only on the renderer's full screen. "Show quick tour ag
 | | After | 5 / **8** / 15 / 30 / 60 s (only with idle mode on) |
 | General | Language | **Automatic (as the car)** / Deutsch / English |
 | | Demo data | **Auto** / Always / Never |
-| | Show quick tour again | a switch: closes the settings and shows the quick tour over the player (since 0.7.2) |
+| | Show quick tour again | not a setting, an entry: forgets that the quick tour was seen, closes the settings and shows it over the player (since 0.7.2) |
 
 **Customise player** (since 0.6.7):
 

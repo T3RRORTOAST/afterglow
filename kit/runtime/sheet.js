@@ -136,7 +136,8 @@ function values(s) {
     return null;
 }
 
-/** opts: { version } (the app's, shown at the settings' top) */
+/** opts: { version } (the app's, shown at the settings' top); actions: { key: fn } for the "action" rows (fn's return:
+ *  'close' closes the sheet) */
 function listSheet(settings, title, opts) {
     const version = opts && opts.version;
     // opts.words: the app's own words for the sheet's buttons ({ Done, Back }), else the kit's (translated) ones (now-playing patch)
@@ -168,7 +169,9 @@ function listSheet(settings, title, opts) {
             // in a group's own list too (its settings' sections)
             let sec = null;
             return entries(this.group).map((s) => {
+                // "type": "action" (now-playing patch): a row that only does something (opts.actions[key]), no value
                 const row = s.group && !s.key ? { label: s.group, kind: 'more' }
+                    : s.type === 'action' ? { label: s.label, kind: null }
                     : s.type === 'bool' ? { label: s.label, kind: 'toggle', on: !!settings.get(s.key) }
                         : { label: s.label, value: settings.display(s.key), kind: values(s) ? 'more' : null };
                 const name = s.section || (s.items && s.items[0] && s.items[0].section) || null;
@@ -237,6 +240,7 @@ function listSheet(settings, title, opts) {
             const s = entries(this.group)[this.focus];
             if (!s) return null;
             if (s.group && !s.key) { this.group = s.group; this.gfocus = this.focus; this.focus = 0; return null; }
+            if (s.type === 'action') { const fn = opts && opts.actions && opts.actions[s.key]; return fn ? fn() : null; }
             if (s.type === 'bool') settings.set(s.key, !settings.get(s.key));
             else if (values(s)) {
                 this.open = s;

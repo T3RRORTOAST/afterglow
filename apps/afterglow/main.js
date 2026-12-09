@@ -283,6 +283,13 @@ mgu.run({
          */
         let tourShown = false, tourDone = false;
         const tourWanted = () => !tourDone && settings.get('tourSeen') !== true;
+        /** "Show quick tour again" (settings, General): "seen" forgotten, the settings close, the tour over the player */
+        function tourAgain() {
+            log.info('tour: again (settings)');
+            settings.set('tourSeen', false);
+            tourDone = false;
+            return 'close';
+        }
         function closeTour(then) {
             if (tourDone) return;
             tourDone = true; tourShown = false;
@@ -297,13 +304,6 @@ mgu.run({
             log.info('setting: ' + key + ' = ' + v);
             if (key === 'language') applyLang();
             if (key === 'tourSeen' && v === false) tourDone = false;     // (unset - the emulator's panel: the tour again)
-            if (key === 'tourAgain' && v === true) {      // "Show quick tour again" (General): a switch that only fires
-                log.info('tour: again (settings)');
-                settings.set('tourAgain', false);
-                settings.set('tourSeen', false);
-                tourDone = false;
-                if (settingsOpen && ctx.display && ctx.display.closeSheet) ctx.display.closeSheet();   // the tour over the player
-            }
             kick();
         });
         let full = false, grabbing = false, ccuT = 0;
@@ -369,7 +369,8 @@ mgu.run({
             clearTimeout(settingsRetry); settingsRetry = null;
             const sh = listSheet(settings, lang.t('Settings'), { version: spec.version, heading: true, theme: SHEET_THEME, top: sheetTop, width: SHEET_W,
                 words: { Done: lang.t('Done'), Back: lang.t('Back'), Version: lang.t('Version') },
-                fonts: { text: 'np_label', bold: 'np_bold' } });     // (the kit's own fonts have no umlauts)
+                fonts: { text: 'np_label', bold: 'np_bold' },        // (the kit's own fonts have no umlauts)
+                actions: { tourAgain: tourAgain } });
             sh.onClose = () => { settingsOpen = false; player.input(Date.now()); log.info('settings: closed'); kick(); };
             ringOn = false;
             const tryOpen = () => !!(ctx.sheet && ctx.sheet(sh));

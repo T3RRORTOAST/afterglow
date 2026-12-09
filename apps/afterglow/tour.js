@@ -2,9 +2,10 @@
 /**
  * tour.js - the quick tour on the first start: a dark see-through layer over the player that shows, in the app's
  * language (lang.js: the HMI's, German or English), where the two invisible corners are - top left the settings, top
- * right the diagnosis. Each is marked as a quarter circle with its icon in the middle. The left one starts right of
- * the HMI's column (home at its top, the back arrow below): the car's renderer never gives the app a tap there
- * (touch_area 84,0,1836,720 on iDrive 7), so the mark must not point at it. Both are as big, as the left corner holds.
+ * right the diagnosis. Each is marked as a quarter circle out of its corner of the screen, full screen as the page,
+ * its icon in the middle. On the left the HMI's column (home at its top, the back arrow below) lies over the mark's
+ * outer part and the car's renderer never gives the app a tap there (touch_area 84,0,1836,720 on iDrive 7): so the
+ * icon and the words sit right of it, where a finger opens the settings. The right ones mirror them.
  *
  *   draw(rec, L, opts) -> { gear, diag, ok }   the layer into rec over the page drawn in layout L (player.js; px of
  *                                              the full screen); opts.col: how wide the HMI's column is (px of the
@@ -41,11 +42,26 @@ const WORDS = {
     hint: 'Tap anywhere or press the controller',
 };
 
-/** the radius of both marks: as big as the left corner holds right of the HMI's column (and the right corner) */
-function radius(L, col) { return Math.min(L.gear.w - col, L.gear.h, L.diag.w, L.diag.h) - 4; }
+/** the radius of both marks: as big as the corners (L.gear, L.diag) hold */
+function radius(L) { return Math.min(L.gear.w, L.gear.h, L.diag.w, L.diag.h) - 4; }
 
 /** where a quarter circle of radius r looks centred: its centroid, 4r/3pi from the corner on each axis */
 function centre(r) { return 4 * r / (3 * Math.PI); }
+
+/** how big the icons are in the marks (of their own size) */
+const ICON = 0.8;
+/** half an icon's width and height at k = 1 and ICON (the sliders: 52 x 28 with 6.5 px knobs) */
+const HALF = { w: 26 * ICON, h: (14 + 6.5) * ICON };
+
+/** where an icon sits, { x, y } from its corner: as low in the quarter circle as it fits with a margin to the edge
+ *  (a finger goes there, away from the very corner), and on the left just right of the HMI's column (col: its
+ *  width; home and the back arrow there leave the app) */
+function spot(r, col, k) {
+    const x = Math.max(col + 4 * k + HALF.w * k, centre(r) * 0.6);
+    const room = r - 12 * k;                                   // the icon's far corner stays this far inside the arc
+    const y = Math.sqrt(Math.max(0, room * room - Math.pow(x + HALF.w * k, 2))) - HALF.h * k;
+    return { x, y: Math.max(centre(r) * 0.6, Math.min(y, r * 0.55)) };
+}
 
 function txt(rec, s, x, y, size, c, font, align) {
     const o = { font, literal: true };
@@ -86,15 +102,15 @@ function label(rec, x, y, k, name, how, align) {
 function draw(rec, L, opts) {
     const k = L.k, w = L.w, h = L.h, col = (opts && opts.col) || 0;
     rec.fillRect(0, 0, w, h, SHADE);
-    // the corners: a quarter circle out of each (the left one out of the HMI column's edge), its icon in the middle
-    const r = radius(L, col), gx = L.gear.x + col, dx = L.diag.x + L.diag.w, c = centre(r);
+    // the corners: a quarter circle out of each screen corner, its icon in the middle (on the left right of the column)
+    const r = radius(L), gx = L.gear.x, dx = L.diag.x + L.diag.w, at = spot(r, col, k);
     mark(rec, gx, r, 90, 180, k);
     mark(rec, dx, r, 180, 270, k);
-    slidersIcon(rec, gx + c, c, k);
-    pulseIcon(rec, dx - c, c, k);
-    // their words under them: left beside the HMI's column, right at the screen's edge
+    slidersIcon(rec, gx + at.x, at.y, k * ICON);
+    pulseIcon(rec, dx - at.x, at.y, k * ICON);                         // (mirrored: both look alike)
+    // their words under them: left beside the HMI's column (its back arrow), right at the screen's edge
     const ly = r + 74 * k, m = 36 * k;
-    label(rec, gx + m, ly, k, WORDS.gear, WORDS.gearHow, null);
+    label(rec, gx + Math.max(m, col + m), ly, k, WORDS.gear, WORDS.gearHow, null);
     label(rec, L.diag.x + L.diag.w - m, ly, k, WORDS.diag, WORDS.diagHow, 'right');
     // the middle: what this is, and the way out
     const cx = w / 2;
@@ -110,4 +126,4 @@ function draw(rec, L, opts) {
 /** what the page under the tour shows: nothing but the scene and the cover */
 const UNDER = { title: false, artist: false, album: false, time: false, buttons: false };
 
-module.exports = { draw, WORDS, UNDER, radius, centre };
+module.exports = { draw, WORDS, UNDER, radius, centre, spot, HALF };

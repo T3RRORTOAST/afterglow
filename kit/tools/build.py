@@ -195,7 +195,7 @@ def build_ui(spec, language='en'):
 
     def settings_items(items):
         for s in spec['settings']:
-            if s.get('hidden'):
+            if s.get('hidden') or s['type'] == 'action':     # (an action: the renderer's settings sheet only)
                 continue
             name = 'SET_' + s['key'].upper()
             if s['type'] == 'bool':
