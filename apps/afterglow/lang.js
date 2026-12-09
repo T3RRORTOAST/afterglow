@@ -81,6 +81,7 @@ const DE = {
     'Language': 'Sprache',
     'Automatic (as the car)': 'Automatisch (wie das Auto)',
     'Demo data': 'Demo-Daten',
+    'Show quick tour again': 'Kurz erklärt erneut zeigen',
     'Auto': 'Auto',
     'Always': 'Immer',
     'Never': 'Nie',

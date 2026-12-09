@@ -804,6 +804,31 @@ test('main: Kurz erklärt beim ersten Start - Ecken markiert, Tipp schließt und
     }
 }));
 
+test('main: "Kurz erklärt erneut zeigen" schließt die Einstellungen und zeigt die Anleitung noch einmal', () => withTimers(async () => {
+    const st = fakeCtx({ full: true });                              // seen already
+    const vals = { demo: 'on', idle: true, tourSeen: true }, fns = [];
+    st.ctx.settings = { get: (k) => vals[k], set: (k, v) => { vals[k] = v; fns.forEach((fn) => fn(k, v)); }, onChange: (fn) => fns.push(fn), schema: [] };
+    let closed = 0, sheet = null;
+    st.ctx.display.closeSheet = () => { closed++; if (sheet && sheet.onClose) sheet.onClose(); };   // as the kit's display
+    st.ctx.sheet = (sh) => { sheet = sh; return true; };
+    await impl.start(st.ctx);
+    await wait(250);
+    let cv = await frame(st);
+    assert.ok(cv.said.indexOf('Quick tour') < 0, 'not on start');
+    target(cv, 'settings').run();                                     // the settings open
+    st.ctx.settings.set('tourAgain', true);                            // the switch in "General"
+    assert.strictEqual(vals.tourAgain, false, 'the switch goes back off');
+    assert.strictEqual(vals.tourSeen, false);
+    assert.strictEqual(closed, 1, 'the settings close');
+    cv = await frame(st);
+    assert.ok(cv.said.indexOf('Quick tour') >= 0, 'the tour again');
+    target(cv, 'tour_ok').run();
+    assert.strictEqual(vals.tourSeen, true, 'seen again');
+    const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
+    const s = spec.settings.find((x) => x.key === 'tourAgain');
+    assert.ok(s && !s.hidden && s.type === 'bool' && s.default === false && s.section === 'General');
+}));
+
 test('Kurz erklärt: nichts zeigt in die HMI-Spalte (Home, Zurück), die Symbole mittig in den Viertelkreisen', () => {
     // the car's renderer never gives the app a tap at x < 84 (touch_area on iDrive 7): no mark, icon or word there
     const tour = require(path.join(APP, 'tour.js'));

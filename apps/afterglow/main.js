@@ -276,7 +276,8 @@ mgu.run({
         const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
         let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
         /*
-         * The quick tour (tour.js) over the player on the first start (hidden setting "tourSeen"): where the settings
+         * The quick tour (tour.js) over the player on the first start (hidden setting "tourSeen"; "Show quick tour again"
+         * in the settings unsets it): where the settings
          * and the diagnosis are. Only on the renderer's full screen; a tap or the controller closes it (a tap on one
          * of its two marks, or the controller pushed up, opens that page too).
          */
@@ -296,6 +297,13 @@ mgu.run({
             log.info('setting: ' + key + ' = ' + v);
             if (key === 'language') applyLang();
             if (key === 'tourSeen' && v === false) tourDone = false;     // (unset - the emulator's panel: the tour again)
+            if (key === 'tourAgain' && v === true) {      // "Show quick tour again" (General): a switch that only fires
+                log.info('tour: again (settings)');
+                settings.set('tourAgain', false);
+                settings.set('tourSeen', false);
+                tourDone = false;
+                if (settingsOpen && ctx.display && ctx.display.closeSheet) ctx.display.closeSheet();   // the tour over the player
+            }
             kick();
         });
         let full = false, grabbing = false, ccuT = 0;
