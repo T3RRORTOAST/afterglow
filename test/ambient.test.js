@@ -257,3 +257,14 @@ test('ambient: Protokoll - Fahrzeugzustand nur bei Änderung (Auto sendet ~10/s)
     assert.strictEqual(v[1].messages, 50);
     assert.ok(!v[1].raw);
 });
+
+test('ambient: Standard beim Anschalten - eine Farbe überall, Übergang mittel', () => {
+    const spec = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'apps', 'afterglow', 'app.json'), 'utf8'));
+    const all = [];
+    (function walk(o) { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === 'object') { if (o.key) all.push(o); Object.keys(o).forEach((k) => walk(o[k])); } })(spec);
+    const def = (k) => all.filter((s) => s.key === k)[0].default;
+    assert.strictEqual(def('ambient'), 'off');
+    assert.strictEqual(def('ambientZones'), 'one');
+    assert.strictEqual(def('ambientFade'), 'medium');
+    assert.strictEqual(AC.pick([[200, 30, 40], [30, 60, 200]], {}).lower.join(), AC.pick([[200, 30, 40], [30, 60, 200]], {}).upper.join(), 'pick without zones: one colour');
+});

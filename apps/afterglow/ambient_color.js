@@ -12,9 +12,9 @@
  *
  *   light(c)                     -> [r, g, b] at full value, or null for a grey (black, white, grey: no hue to show)
  *   pick(pal, o)                 -> { upper, lower, grey } for a palette (glow.js palette: ranked, largest first)
- *       o.zones 'two'   (default) lines the cover's main colour, footwell its second (white when it has only one)
+ *       o.zones 'one'   (default) the main colour everywhere
+ *               'two'             lines the cover's main colour, footwell its second (white when it has only one)
  *               'accent'          lines the main colour, footwell white (like BMW's own two-colour pairs)
- *               'one'             the main colour everywhere
  *       o.grey  what a cover without colour (black and white, grey) gets:
  *               'white' (default) white everywhere; 'keep' the last frame (o.last; white when there is none);
  *               'car' null: the car's own colour (the modules handed back)
@@ -72,7 +72,7 @@ function pick(pal, o) {
         return { upper: WHITE.slice(), lower: WHITE.slice(), grey: true };
     }
     const main = lights[0];
-    const zones = o.zones || 'two';
+    const zones = o.zones || 'one';
     if (zones === 'one') return { upper: main, lower: main.slice(), grey: false };
     if (zones === 'accent') return { upper: main, lower: WHITE.slice(), grey: false };
     const second = lights.slice(1).filter((c) => hueGap(c, main) >= SECOND_HUE)[0];

@@ -341,14 +341,14 @@ open the link to the car.
   brown becomes orange (`ambient_color.js`). Afterglow's night mode does **not** apply here: at night the light keeps
   the same colours. The brightness is its own setting (40-100 %).
 - **Two zones**, as BMW's own two-colour pairs: the *lines* (dash and door lines) and *below* (footwells, door pockets,
-  trays). *Two colours*: lines the cover's main colour, below its second (white when the cover has only one hue);
-  *Lines in the cover colour, footwell white*; or *One colour everywhere*. The roof light cannot be reached this way
+  trays). *One colour everywhere* (default); *Two colours*: lines the cover's main colour, below its second (white
+  when the cover has only one hue); or *Lines in the cover colour, footwell white*. The roof light cannot be reached this way
   (it follows the car's own colour; KB `signals/AMBIENT_SIGNALS.md`).
 - **Black-and-white covers:** *White* (default), *Keep the last colour* or *The car's own colour* - never dark, never off.
 - **The change at a new song.** A write takes ~200 ms on the MGU and the modules do not fade by themselves; the G23 has
   12 modules, so one round over all is ~2.4 s. *Fast*: with two colours a wave - each module once, straight to its new
   colour, the dash from the middle out, the doors, then the footwell; with one colour a real 2.5 s fade with one write
-  per bus (NAD 0) a step. *Medium* (6 s) and *Gentle* (12 s) fade in steps, each module getting the colour of the moment
+  per bus (NAD 0) a step. *Medium* (6 s, default) and *Gentle* (12 s) fade in steps, each module getting the colour of the moment
   its own write goes out, so neighbouring segments never drift apart.
 - **When it hands back:** setting off, the car parked or locked (`VehicleCondition`), or 30 s without any song.
 - **Only one app may drive the ambient light:** not together with `gs_ambient`'s "BDC-Licht", IterioDev's comfort tool

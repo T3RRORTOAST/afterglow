@@ -339,7 +339,7 @@
       "label": "Zones",
       "section": "Ambient light",
       "type": "choice",
-      "default": "two",
+      "default": "one",
       "options": [
         [
           "two",
@@ -363,7 +363,7 @@
       "label": "Change at a new song",
       "section": "Ambient light",
       "type": "choice",
-      "default": "fast",
+      "default": "medium",
       "options": [
         [
           "fast",

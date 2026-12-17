@@ -74,8 +74,8 @@ function createAmbient(o) {
     const S = (k, d) => { const v = o.settings.get(k); return v === undefined || v === null || v === '' ? d : v; };
     let cond = null, key = null, last = null, why = 'aus', on = false, lastPlayAt = clock.now(), picked = null;
 
-    const opts = () => ({ zones: S('ambientZones', 'two'), grey: S('ambientGrey', 'white'),
-        speed: S('ambientFade', 'fast'), bright: Number(S('ambientBright', 100)) || 100 });
+    const opts = () => ({ zones: S('ambientZones', 'one'), grey: S('ambientGrey', 'white'),
+        speed: S('ambientFade', 'medium'), bright: Number(S('ambientBright', 100)) || 100 });
 
     function off(reason) {
         why = reason;
@@ -151,7 +151,7 @@ function createAmbient(o) {
             ['Fahrzeugzustand', cond === null ? 'nicht gehört (zählt als im Auto)' : String(cond) + (inCar(cond) ? ' im Auto' : ' verlassen')],
             ['Linien', fr ? hexRgb(fr.upper) : '-'],
             ['Fußraum, Ablagen', fr ? hexRgb(fr.lower) : '-'],
-            ['Zonen / Übergang', S('ambientZones', 'two') + ' / ' + S('ambientFade', 'fast') + ', Helligkeit ' + s.bright + ' %'],
+            ['Zonen / Übergang', S('ambientZones', 'one') + ' / ' + S('ambientFade', 'medium') + ', Helligkeit ' + s.bright + ' %'],
             ['Eine Farbe per NAD 0', s.nad0],
             ['Module', s.modules.length ? s.modules.filter((x) => x.zone === 'upper').length + ' Linien, ' + s.modules.filter((x) => x.zone === 'lower').length + ' unten' : 'noch nicht gelesen'],
             ['Runden', s.rounds + ' (' + s.writes + ' Schreibvorgänge), letzte ' + s.lastRoundMs + ' ms, je Modul ' + s.lastWriteMs + ' ms'],
