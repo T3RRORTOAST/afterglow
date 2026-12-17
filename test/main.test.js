@@ -983,3 +983,41 @@ test('main: Ansicht umschalten - Szenen neu in der neuen Größe, keine alte ges
     assert.ok(shownH(cv).indexOf(640) >= 0, 'then the 640 px scenes');
     assert.ok(target(cv, 'settings') && !target(cv, 'diag'));
 }));
+
+test('Kurz erklärt mit Statusleiste: Pfeil zum Zahnrad, Diagnose nur als Text, keine Ecken', () => {
+    require(path.join(APP, 'lang.js')).set('en');      // (the words are checked in English)
+    const tour = require(path.join(APP, 'tour.js'));
+    const L = require(path.join(APP, 'player.js')).layout(1920, 640, false, { corners: false });
+    const xs = [], arcs = [], said = [];
+    const rec = {
+        fillRect() {}, roundRect() {},
+        arc(cx, cy, r0, r1, a0, a1) { arcs.push({ cx, a0 }); },
+        text(s, x, y, size, c, o) { said.push(s); if (!(o && o.align)) xs.push(['text ' + s, x]); },
+        line(x0, y0, x1) { xs.push(['line', Math.min(x0, x1)]); },
+        circle(x, y, r) { xs.push(['circle', x - r]); },
+        polyline(pts) { xs.push(['polyline', Math.min.apply(null, pts.map((p) => p[0]))]); },
+    };
+    const T = tour.draw(rec, L, { col: 84, view: 'oem', gearX: 300 });
+    assert.strictEqual(T.gear, null); assert.strictEqual(T.diag, null);
+    assert.ok(T.ok.w > 0 && T.ok.y + T.ok.h < 640, 'Got it on the page');
+    assert.strictEqual(arcs.length, 0, 'no corner marks');
+    xs.forEach(([what, x]) => assert.ok(x >= 84, what + ' at x ' + x));
+    assert.ok(xs.some(([what, x]) => what === 'line' && x === 300), 'an arrow up to the gear');
+    assert.ok(said.indexOf('Hold the controller for 1 s') >= 0, 'the diagnosis: only the controller');
+    assert.ok(said.indexOf('Tap the gear') >= 0);
+});
+
+test('main: Kurz erklärt in der Ansicht mit Statusleiste - Zahnrad markiert, Tipp darauf öffnet die Einstellungen', () => withTimers(async () => {
+    const st = fakeCtx({ full: true, view: 'oem', tour: true });
+    const sheets = [];
+    st.ctx.sheet = (sh) => { sheets.push(sh); return true; };
+    await impl.start(st.ctx);
+    await wait(250);
+    const cv = await frame(st);
+    assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['tour_ok', 'tour_settings']);
+    const g = target(cv, 'tour_settings');
+    assert.ok(g.y + g.h <= 80, 'the mark is the gear in the header');
+    g.run();
+    assert.strictEqual(sheets.length, 1);
+    assert.ok((st.sets || []).some(([k, v]) => k === 'tourSeen' && v === true));
+}));

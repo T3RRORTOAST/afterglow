@@ -11,6 +11,9 @@
  *                                              the full screen); opts.col: how wide the HMI's column is (px of the
  *                                              full screen). The rects are where a tap goes: the two corners
  *                                              (L.gear, L.diag: the marks lie inside them) and "Got it".
+ *                                              opts.view 'oem' (view.js, the status bar): no corners - an arrow up
+ *                                              to the header's gear (opts.gearX), the diagnosis as words only;
+ *                                              gear and diag null.
  *
  * Static, as the page: nothing moves. Under it the page without its text and buttons (main.js: L.show all off),
  * only the scene and the cover, nearly hidden by the shade. main.js shows it once (hidden setting "tourSeen") and
@@ -38,6 +41,9 @@ const WORDS = {
     tap: 'Tap here',
     gearHow: 'or push the controller up',
     diagHow: 'or hold the controller for 1 s',
+    tapGear: 'Tap the gear',
+    diagHold: 'Hold the controller for 1 s',
+    subOem: 'Where the settings and the diagnosis are',
     ok: 'Got it',
     hint: 'Tap anywhere or press the controller',
 };
@@ -92,14 +98,45 @@ function pulseIcon(rec, cx, cy, k) {
     rec.polyline([[cx - 28 * k, cy], [cx - 12 * k, cy], [cx - 6 * k, cy - 3 * u], [cx + 3 * k, cy + 3 * u], [cx + 10 * k, cy - u], [cx + 14 * k, cy], [cx + 28 * k, cy]], 3 * k, WHITE);
 }
 
-/** a corner's words under its mark: the name, and how to get there in two lines */
-function label(rec, x, y, k, name, how, align) {
+/** a corner's words under its mark: the name, and how to get there in two lines (tap: the first, default "Tap here") */
+function label(rec, x, y, k, name, how, align, tap) {
     txt(rec, name, x, y, 40 * k, WHITE, 'np_bold', align);
-    txt(rec, WORDS.tap, x, y + 44 * k, 26 * k, SOFT, 'np_label', align);
+    txt(rec, tap || WORDS.tap, x, y + 44 * k, 26 * k, SOFT, 'np_label', align);
     txt(rec, how, x, y + 76 * k, 26 * k, SOFT, 'np_label', align);
 }
 
+/** the middle: what this is, and the way out -> the "Got it" button's rect */
+function middle(rec, L, sub) {
+    const k = L.k, cx = L.w / 2;
+    txt(rec, WORDS.title, cx, 360 * k, 56 * k, WHITE, 'np_bold', 'center');
+    txt(rec, sub, cx, 408 * k, 28 * k, DIM, 'np_label', 'center');
+    const bw = 360 * k, bh = 80 * k, bx = cx - bw / 2, by = 452 * k;
+    rec.roundRect(bx, by, bw, bh, bh / 2, OK_BG);
+    txt(rec, WORDS.ok, cx, by + bh / 2 + 10 * k, 30 * k, OK_FG, 'np_bold', 'center');
+    txt(rec, WORDS.hint, cx, by + bh + 54 * k, 22 * k, DIM, 'np_label', 'center');
+    return { x: bx, y: by, w: bw, h: bh };
+}
+
+/**
+ * The view with the status bar (view.js): rec and L are the page below the header. The settings are the gear in the
+ * header right above (opts.gearX: its middle, screen px; view.js draws a ring round it): an arrow up to it and its
+ * words. The diagnosis has no corner there: only its words, top right. No tap targets but "Got it" (main.js makes
+ * the gear one).
+ */
+function drawOem(rec, L, opts) {
+    const k = L.k, w = L.w, h = L.h, m = 36 * k, col = opts.col || 0;
+    rec.fillRect(0, 0, w, h, SHADE);
+    const gx = Math.max(opts.gearX || 0, col + m);
+    rec.line(gx, 8 * k, gx, 64 * k, 3 * k, WHITE);
+    rec.polyline([[gx - 14 * k, 24 * k], [gx, 8 * k], [gx + 14 * k, 24 * k]], 3 * k, WHITE);
+    label(rec, Math.max(gx - 24 * k, col + m), 120 * k, k, WORDS.gear, WORDS.gearHow, null, WORDS.tapGear);
+    txt(rec, WORDS.diag, w - m, 120 * k, 40 * k, WHITE, 'np_bold', 'right');
+    txt(rec, WORDS.diagHold, w - m, 164 * k, 26 * k, SOFT, 'np_label', 'right');
+    return { gear: null, diag: null, ok: middle(rec, L, WORDS.subOem) };
+}
+
 function draw(rec, L, opts) {
+    if (opts && opts.view === 'oem') return drawOem(rec, L, opts);
     const k = L.k, w = L.w, h = L.h, col = (opts && opts.col) || 0;
     rec.fillRect(0, 0, w, h, SHADE);
     // the corners: a quarter circle out of each screen corner, its icon in the middle (on the left right of the column)
@@ -112,15 +149,7 @@ function draw(rec, L, opts) {
     const ly = r + 74 * k, m = 36 * k;
     label(rec, gx + Math.max(m, col + m), ly, k, WORDS.gear, WORDS.gearHow, null);
     label(rec, L.diag.x + L.diag.w - m, ly, k, WORDS.diag, WORDS.diagHow, 'right');
-    // the middle: what this is, and the way out
-    const cx = w / 2;
-    txt(rec, WORDS.title, cx, 360 * k, 56 * k, WHITE, 'np_bold', 'center');
-    txt(rec, WORDS.sub, cx, 408 * k, 28 * k, DIM, 'np_label', 'center');
-    const bw = 360 * k, bh = 80 * k, bx = cx - bw / 2, by = 452 * k;
-    rec.roundRect(bx, by, bw, bh, bh / 2, OK_BG);
-    txt(rec, WORDS.ok, cx, by + bh / 2 + 10 * k, 30 * k, OK_FG, 'np_bold', 'center');
-    txt(rec, WORDS.hint, cx, by + bh + 54 * k, 22 * k, DIM, 'np_label', 'center');
-    return { gear: L.gear, diag: L.diag, ok: { x: bx, y: by, w: bw, h: bh } };
+    return { gear: L.gear, diag: L.diag, ok: middle(rec, L, WORDS.sub) };
 }
 
 /** what the page under the tour shows: nothing but the scene and the cover */
