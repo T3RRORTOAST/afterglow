@@ -66,7 +66,7 @@ const LONG_MS = 1000;                            // a press held this long opens
 // round it showed where that column ends)
 const SHEET_THEME = { bg: '#000000', text: '#eceef2', dim: '#8a8f99', sel: '#4c7fd6', accent: '#4c7fd6' };
 const HMI_HEAD_PX = 100;                         // the HMI's header strip over the full screen, screen px (with a margin)
-const HMI_COL_PX = 84;                           // the HMI's column (home, back arrow) at the left, screen px: never the app's
+const HMI_COL_PX = view.TOUCH_X;                 // the HMI's column (home, back arrow) at the left, screen px: never the app's
 const SHEET_W = 1280;                            // the settings list's column (page px), centred: not across the whole wide screen
 const SETTINGS_TRIES = 10, SETTINGS_RETRY_MS = 150; // the settings sheet: tried again this often while the renderer isn't ready
 const BUTTONS = ['prev', 'play', 'next'];        // the controller's ring, left to right
@@ -845,7 +845,7 @@ mgu.run({
             night: () => 'Auto ' + (carNight === true ? 'Nacht' : carNight === false ? 'Tag' : 'kein Signal')
                 + (carNightAt ? ' (' + Math.round((Date.now() - carNightAt) / 1000) + ' s her)' : '')
                 + ', Nachtmodus ' + (nightLevel() ? ({ soft: 'sanft', strong: 'stark' })[nightLevel()] + ' an' : (settings.get('nightMode') === 'off' ? 'aus' : 'bereit')),
-            mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
+            mode: () => (full ? 'GPU-Vollbild' + (viewMode() === 'oem' ? ', Ansicht mit Statusleiste' : '') + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
                 + ', Design ' + P.NAMES[Math.max(0, P.DESIGNS.indexOf(layoutOpts().design))] + (layoutOpts().side === 'left' ? ', Knöpfe links' : '')
                 + ', Elemente ' + ({ light: 'hell', dark: 'dunkel', auto: 'auto' }[settings.get('ink')] || 'auto')
                 + (Object.keys(showOpts()).filter((x) => !showOpts()[x]).length ? ' (aus: ' + Object.keys(showOpts()).filter((x) => !showOpts()[x]).join(', ') + ')' : '')

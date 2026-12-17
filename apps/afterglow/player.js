@@ -49,9 +49,8 @@ function layout(w, h, idle, opts) {
         w, h, k, design: id, side: A.side || 'right', ink, show,
         // invisible corners (no icon on the page): top right the diagnosis, top left the settings. The HMI's header
         // strip (~100 px, its home button in the very corner) lies over their top: 0.6.9 makes them reach further
-        // down and in (180 x 240 instead of 140 x 200), so a finger finds them under it (the quick tour marks them)
-        // the invisible corners (settings, diagnosis): off in the view with the status bar (view.js), whose header has
-        // a gear and whose top right corner is the HMI's
+        // down and in (180 x 240 instead of 140 x 200), so a finger finds them under it (the quick tour marks them).
+        // Off in the view with the status bar (view.js), whose header has a gear and whose top right corner is the HMI's
         corners: o.corners !== false,
         diag: { x: w - 240 * k, y: 0, w: 240 * k, h: 180 * k },
         gear: { x: 0, y: 0, w: 240 * k, h: 180 * k },

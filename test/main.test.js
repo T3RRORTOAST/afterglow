@@ -966,6 +966,38 @@ test('main: Ansicht mit Statusleiste - Inhalt unter der Kopfzeile, Zahnrad statt
     assert.ok(!st.logs.some((l) => /Error/.test(l)), st.logs.filter((l) => /Error/.test(l)).join('\n'));
 }));
 
+test('main: Diagnose nennt die Ansicht mit Statusleiste, nur bei view oem', () => withTimers(async () => {
+    const mode = async (view) => {
+        const st = fakeCtx({ full: true, view });
+        await impl.start(st.ctx);
+        await wait(800);
+        for (let i = 0; i < 3; i++) { await st.loops.PLAYER(); await wait(60); }
+        st.clicks.BTN_DIAG();
+        const cv = await frame(st);
+        const line = cv.said.find((t) => /GPU-Vollbild/.test(t)) || cv.said.join('|');
+        assert.ok(!st.logs.some((l) => /Error/.test(l)), st.logs.filter((l) => /Error/.test(l)).join('\n'));
+        return line;
+    };
+    assert.ok(/Ansicht mit Statusleiste/.test(await mode('oem')), 'oem: the mode line names the view');
+    assert.ok(!/Ansicht mit Statusleiste/.test(await mode(undefined)), 'default: not named');
+}));
+
+test('main: ohne Vollbild bleibt alles beim Alten, auch mit view oem (keine Kopfzeile, Ecken da)', () => withTimers(async () => {
+    const keys = async (view) => {
+        const st = fakeCtx({ full: false, view });
+        await impl.start(st.ctx);
+        await wait(800);
+        for (let i = 0; i < 3; i++) { await st.loops.PLAYER(); await wait(60); }
+        const cv = await frame(st);
+        assert.ok(cv.said.indexOf('Afterglow') < 0, 'no header text');
+        assert.ok(!st.logs.some((l) => /Error/.test(l)), st.logs.filter((l) => /Error/.test(l)).join('\n'));
+        return cv.targets.map((t) => t.key).sort();
+    };
+    const oem = await keys('oem');
+    assert.ok(oem.indexOf('diag') >= 0 && oem.indexOf('settings') >= 0, 'the invisible corners: ' + oem.join());
+    assert.deepStrictEqual(oem, await keys('full'));
+}));
+
 test('main: Ansicht umschalten - Szenen neu in der neuen Größe, keine alte gestreckt', () => withTimers(async () => {
     const st = fakeCtx({ full: true });
     await impl.start(st.ctx);

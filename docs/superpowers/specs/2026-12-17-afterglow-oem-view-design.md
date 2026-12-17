@@ -35,7 +35,7 @@ Vollbild (Standard, wie heute)               Mit Statusleiste (OEM-Look)
 
 Eine Aufgabe: die Geometrie und die Kopfzeile der Ansicht. Keine Abhängigkeit von `main.js`.
 
-- `MODES = ['full', 'oem']`, `mode(v)`: `'oem'` nur bei genau diesem Wert, sonst `'full'`.
+- `mode(v)`: `'oem'` nur bei genau diesem Wert, sonst `'full'`.
 - `rect(mode, w, h)` → Inhaltsrechteck in Bildschirmpixeln: `full` `{x:0, y:0, w, h}`, `oem` `{x:0, y:HEAD_H, w, h - HEAD_H}`.
 - `drawHeader(rec, w, opts)` zeichnet in Bildschirmpixeln:
   - schwarze Leiste `0..w × 0..HEAD_H`, unten 2 px Linie `#ffffff` mit Alpha 0.22 (wie `display.js` `_drawChrome`);
