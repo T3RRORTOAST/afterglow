@@ -70,6 +70,7 @@ const hexRgb = (c) => (c ? '#' + c.map((v) => (v & 255).toString(16).padStart(2,
 function createAmbient(o) {
     const log = o.log || { info() {}, warn() {} };
     const clock = o.clock || { now: Date.now };
+    const trace = o.trace || function () {};
     const S = (k, d) => { const v = o.settings.get(k); return v === undefined || v === null || v === '' ? d : v; };
     let cond = null, key = null, last = null, why = 'aus', on = false, lastPlayAt = clock.now(), picked = null;
 
@@ -80,11 +81,18 @@ function createAmbient(o) {
         why = reason;
         if (!on) return;
         on = false; key = null;
+        trace('off', { reason: reason });
         o.writer.release();
         log.info('ambient: aus (' + reason + ')');
     }
 
+    let whyLogged = null;
     function tick() {
+        step();
+        if (why !== whyLogged) { whyLogged = why; trace('state', { why: why, on: on, cond: cond, setting: S('ambient', 'off') }); }
+    }
+
+    function step() {
         const now = clock.now();
         if (S('ambient', 'off') !== 'bdc') return off('Einstellung aus');
         if (!inCar(cond)) return off('Auto verlassen (' + cond + ')');
@@ -101,6 +109,8 @@ function createAmbient(o) {
         key = k;
         const pal = o.paletteOf(e);
         picked = AC.pick(pal, { zones: p.zones, grey: p.grey, last: last });
+        trace('pick', { cover: String(e.id).slice(0, 24), palette: pal, zones: p.zones, grey: p.grey, speed: p.speed, bright: p.bright,
+            upper: picked.upper, lower: picked.lower, noColour: picked.grey, first: first, cond: cond });
         if (!picked.upper) { on = true; why = 'Werkfarbe (Cover ohne Farbe)'; o.writer.show(null); return; }
         last = { upper: picked.upper, lower: picked.lower };
         on = true;
@@ -113,6 +123,9 @@ function createAmbient(o) {
 
     function vehicle(v) {
         const n = condCode(v);
+        let raw;
+        try { raw = JSON.stringify(v); } catch (e) { raw = String(v); }
+        trace('vehicle', { raw: raw && raw.length > 200 ? raw.slice(0, 200) + '…' : raw, code: n, inCar: inCar(n) });
         if (n === null || n === cond) return;
         cond = n;
         log.info('ambient: Fahrzeugzustand ' + n + (inCar(n) ? ' (im Auto)' : ' (verlassen)'));
@@ -133,6 +146,8 @@ function createAmbient(o) {
             ['Eine Farbe per NAD 0', s.nad0],
             ['Module', s.modules.length ? s.modules.filter((x) => x.zone === 'upper').length + ' Linien, ' + s.modules.filter((x) => x.zone === 'lower').length + ' unten' : 'noch nicht gelesen'],
             ['Runden', s.rounds + ' (' + s.writes + ' Schreibvorgänge), letzte ' + s.lastRoundMs + ' ms, je Modul ' + s.lastWriteMs + ' ms'],
+            ['Protokoll', trace.file ? trace.file + ' (' + trace.count() + ' Einträge' + (trace.error && trace.error() ? ', Fehler ' + trace.error() : '') + ')' : 'kein Datenordner (' + (trace.count ? trace.count() : 0) + ' Einträge gezählt)'],
+            ['TASU belegt', String(s.busy || 0) + '× „transport busy“ seit dem Start'],
             ['Letzter Übergang', s.lastFadeRounds ? s.lastFadeRounds + ' Runden in ' + s.lastFadeMs + ' ms' : (s.fading ? 'läuft' : '-')],
         ];
     }

@@ -353,6 +353,11 @@ open the link to the car.
 - **When it hands back:** setting off, the car parked or locked (`VehicleCondition`), or 30 s without any song.
 - **Only one app may drive the ambient light:** not together with `gs_ambient`'s "BDC-Licht", IterioDev's comfort tool
   or `ambient_config`.
+- **Log for the car test:** `afterglow_ambient.log` in the app's data folder (1 MB, then `.1`), one JSON line per event:
+  every UDS request to the BDC with its bytes, the module, how long it took and the answer or refusal (NRC); the BDC's
+  identity and module list; every round, fade, renewal and hand-back; every decision (cover id, palette, colours picked,
+  settings, why it waits) and the car's condition. No titles or artists. `setup/4-nowplaying-diagnose-holen.sh` fetches
+  it with the report and the app log.
 - Diagnosis page **Ambiente**: state, the two colours, modules, write and round times, whether NAD 0 is taken. Without
   a car (PC, emulator) or with demo data a simulated BDC takes the writes. `node tools/ambient_preview.js` writes
   `preview/ambient.html`: sample covers with the colours each zone setting gives, and the wave's timing.

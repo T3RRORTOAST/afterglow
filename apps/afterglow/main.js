@@ -45,6 +45,7 @@ const AB = require('./ambient_bdc');
 const { createAmbient } = require('./ambient');
 const { createSimBdc } = require('./ambient_sim');
 const { Diag } = require('./kit/diag');
+const { createTrace } = require('./ambient_log');
 const { headFormat } = report;
 
 const W = 1600, H = 520;                         // the app's logical page (software path, DIAG)
@@ -317,8 +318,10 @@ mgu.run({
             else if (then === 'diag') openDiag();
             kick();
         }
+        let ambTraceRef = null;                          // (the ambient log, once it is made further down)
         settings.onChange((key, v) => {
             log.info('setting: ' + key + ' = ' + v);
+            if (String(key).indexOf('ambient') === 0 && ambTraceRef) ambTraceRef('setting', { key: key, value: v });
             if (key === 'language') applyLang();
             if (key === 'tourSeen' && v === false) tourDone = false;     // (unset - the emulator's panel: the tour again)
             kick();
@@ -522,11 +525,15 @@ mgu.run({
          * decoded for the player anyway. The link to the BDC is made only once the setting is on; without a car (PC,
          * emulator) or with demo data a simulated BDC takes the writes (the G23's 12 modules), never the car.
          */
-        const ambWriter = AB.createWriter({ log });
+        const ambTrace = createTrace(ctx.dataDir || null);       // afterglow_ambient.log: every write, round and decision
+        ambTraceRef = ambTrace;
+        const ambWriter = AB.createWriter({ log, trace: ambTrace });
         let ambLinked = false;
         function ambLink() {
             if (ambLinked) return;
             ambLinked = true;
+            ambTrace('start', { version: spec.version, native: native, demo: !!demo, zones: settings.get('ambientZones'),
+                fade: settings.get('ambientFade'), grey: settings.get('ambientGrey'), bright: settings.get('ambientBright') });
             if (!native || demo) {
                 ambWriter.setDiag(createSimBdc({}));
                 log.info('ambient: simulated BDC (' + (native ? 'demo data' : 'no SOME/IP here') + ')');
@@ -535,10 +542,11 @@ mgu.run({
             const d = new Diag(ctx.signals, log);
             d.quiet = true; d.busyLog = false;
             d.init().then(() => {
+                ambTrace('link', { ok: !!d.p, available: d.available, error: d.error || null });
                 if (d.p) { ambWriter.setDiag(d); log.info('ambient: TASU link ready'); } else log.warn('ambient: no TASU link (' + d.error + ')');
             });
         }
-        const ambient = createAmbient({ settings, media, log, writer: ambWriter,
+        const ambient = createAmbient({ settings, media, log, writer: ambWriter, trace: ambTrace,
             coverFor: (m) => shownEntry(m),
             paletteOf: (e) => { if (!e.pal) e.pal = glow.palette(e.sharp); return e.pal; } });
         const ambTimer = setInterval(() => {

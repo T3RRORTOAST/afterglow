@@ -197,3 +197,45 @@ test('ambient: Fahrzeugzustand lesen', () => {
     assert.strictEqual(A.fadeMs('fast', { upper: [1, 2, 3], lower: [3, 2, 1] }), 0, 'two colours: the wave');
     assert.strictEqual(A.fadeMs('fast', { upper: [1, 2, 3], lower: [1, 2, 3] }), 2500);
 });
+
+/* ---------- the ambient log ---------- */
+
+test('ambient: Protokoll - jeder Schreibvorgang mit Dauer und Antwort, Ablehnung, Modulliste, Entscheidung', async () => {
+    const ev = [];
+    const sim = createSimBdc({ writeMs: 2, refuseNad0: true });
+    const w = B.createWriter({ diag: sim, gapMs: 0, roundGapMs: 1, trace: (e, f) => ev.push(Object.assign({ ev: e }, f)) });
+    const settings = { get: (k) => ({ ambient: 'bdc', ambientZones: 'one' })[k] };
+    const media = { state: () => ({ hasTrack: true, coverId: 'c1' }) };
+    const amb = A.createAmbient({ settings, media, writer: w, coverFor: () => ({ id: 'c1' }), paletteOf: () => [[200, 30, 40]],
+        trace: (e, f) => ev.push(Object.assign({ ev: e }, f)) });
+    amb.vehicle('FAHREN');
+    amb.tick();
+    await until(() => sim.modules().every((m) => m.on));
+    await wait(20);
+    const kinds = new Set(ev.map((e) => e.ev));
+    ['vehicle', 'pick', 'state', 'show', 'modules', 'uds', 'round'].forEach((k) => assert.ok(kinds.has(k), 'missing ' + k + ': ' + Array.from(kinds)));
+    const uds = ev.filter((e) => e.ev === 'uds');
+    assert.ok(uds.some((e) => e.sid === '22' && e.req === 'F1 50' && e.ok && /62 F1 50 0F 26 80/.test(e.reply)));
+    const refused = uds.filter((e) => !e.ok && e.err === 'NRC 31');
+    assert.ok(refused.length && refused[0].mod.name === 'alle (NAD 0)', 'the refused NAD 0 is in the log');
+    const one = uds.filter((e) => e.ok && e.sid === '2E' && e.mod && e.mod.loc === '0x15')[0];
+    assert.ok(one && typeof one.took === 'number' && one.mod.name === 'Armaturenlinie Mitte' && one.mod.zone === 'upper', JSON.stringify(one));
+    const pick = ev.filter((e) => e.ev === 'pick')[0];
+    assert.deepStrictEqual(pick.palette, [[200, 30, 40]]);
+    w.stop();
+});
+
+test('ambient: Protokolldatei - JSON-Zeilen, bei voller Datei nach .1', () => {
+    const fs = require('fs'), os = require('os'), path = require('path');
+    const L = app('ambient_log');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'np-amb-'));
+    const tr = L.createTrace(dir, { maxBytes: 400 });
+    for (let i = 0; i < 10; i++) tr('uds', { i, req: '2E DA 5E 01 01 64 FE 00 00 FE' });
+    const lines = fs.readFileSync(tr.file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.ok(lines.length >= 1 && lines.every((l) => l.ev === 'uds' && l.t && typeof l.ms === 'number'));
+    assert.ok(fs.existsSync(tr.file + '.1'), 'rotated');
+    assert.strictEqual(tr.count(), 10);
+    const none = L.createTrace(null);
+    none('x', {});
+    assert.strictEqual(none.count(), 1);
+});

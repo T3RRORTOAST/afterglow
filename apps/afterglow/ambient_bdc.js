@@ -139,6 +139,16 @@ function createWriter(o) {
     const clock = o.clock || { now: Date.now, setTimeout, clearTimeout, setInterval, clearInterval };
     const gapMs = o.gapMs != null ? o.gapMs : 10, roundGapMs = o.roundGapMs != null ? o.roundGapMs : 30;
     const fade = createFade();
+    const trace = o.trace || function () {};
+    const H = (u) => (u || []).map((b) => (b & 255).toString(16).toUpperCase().padStart(2, '0')).join(' ');
+    const who = (sid, data) => {                    // the write's module, for the log
+        if (sid !== 0x2E || !mods || data.length < 3) return null;
+        const bus = BUSES.filter((b) => b.write[0] === data[0] && b.write[1] === data[1])[0];
+        if (!bus) return null;
+        if (data[2] === 0) return { bus: bus.name, nad: 0, name: 'alle (NAD 0)' };
+        const m = mods.filter((x) => x.bus === bus.name && x.nad === data[2])[0];
+        return m ? { bus: m.bus, nad: m.nad, loc: '0x' + hex2(m.loc), name: m.name, zone: m.zone } : { bus: bus.name, nad: data[2] };
+    };
     let diag = o.diag || null, sgbd = null, mods = null, ready = null;
     let bright = 100, handedBack = true, running = false, wake = null, stopped = false, fails = 0;
     let renewTimer = null, renewing = false, nad0 = o.nad0 !== false;
@@ -148,11 +158,16 @@ function createWriter(o) {
 
     const ours = (sid, data) => (u) => u && ((u[0] === sid + 0x40 && u[1] === data[0] && u[2] === data[1]) || (u[0] === 0x7F && u[1] === sid));
     function req(sid, data) {
+        const r0 = clock.now(), busy0 = diag && diag.busy || 0;
+        const out = (ok, u, err) => trace('uds', Object.assign({ sid: hex2(sid), req: H(data), ok: ok, took: clock.now() - r0,
+            reply: u ? H(u.slice(0, 40)) + (u.length > 40 ? ' …(' + u.length + ' B)' : '') : null, err: err || null,
+            busy: (diag && diag.busy || 0) - busy0 || undefined }, { mod: who(sid, data) || undefined }));
         return diag.physical(BDC, sid, data, 4000, ours(sid, data), { maxRetries: 1, retryBaseMs: 300 }).then((u) => {
-            if (!u) throw new Error('keine Antwort');
-            if (u[0] === 0x7F) throw new Error('BDC lehnt ab (' + hex2(u[2] || 0) + ')');
+            if (!u) { out(false, null, 'keine Antwort'); throw new Error('keine Antwort'); }
+            if (u[0] === 0x7F) { out(false, u, 'NRC ' + hex2(u[2] || 0)); throw new Error('BDC lehnt ab (' + hex2(u[2] || 0) + ')'); }
+            out(true, u);
             return u;
-        });
+        }, (e) => { out(false, null, String(e && e.message || e)); throw e; });
     }
 
     /** the BDC's identity and its modules, once */
@@ -171,6 +186,7 @@ function createWriter(o) {
             if (!list.length) throw new Error('keine Lichtmodule');
             mods = order(list);
             st.modules = mods.length;
+            trace('modules', { sgbd: sgbd, order: mods.map((m) => ({ bus: m.bus, nad: m.nad, loc: '0x' + hex2(m.loc), name: m.name, zone: m.zone })) });
             log.info('ambient: BDC ' + sgbd + ', ' + mods.length + ' Lichtmodule ('
                 + mods.filter((m) => m.zone === 'upper').length + ' Linien, ' + mods.filter((m) => m.zone === 'lower').length + ' unten)');
             return mods;
@@ -227,7 +243,7 @@ function createWriter(o) {
         const fr0 = fade.at(t0);
         if (fr0 && !renewing) {
             const n = await roundAll(fr0);
-            if (n >= 0) { if (n) { st.rounds++; st.lastRoundMs = clock.now() - t0; } return n > 0; }
+            if (n >= 0) { if (n) { st.rounds++; st.lastRoundMs = clock.now() - t0; trace('round', { how: 'nad0', writes: n, took: st.lastRoundMs, fading: fade.busy(clock.now()) }); } return n > 0; }
         }
         for (let i = 0; i < mods.length && !stopped; i++) {
             const m = mods[i], key = m.bus + '.' + m.nad;
@@ -238,7 +254,7 @@ function createWriter(o) {
             await write(bytes);
             sent[key] = mark; wrote++;
         }
-        if (wrote) { st.rounds++; st.lastRoundMs = clock.now() - t0; }
+        if (wrote) { st.rounds++; st.lastRoundMs = clock.now() - t0; trace('round', { how: renewing ? 'renew' : 'modules', writes: wrote, took: st.lastRoundMs, fading: fade.busy(clock.now()) }); }
         return wrote > 0;
     }
 
@@ -257,11 +273,12 @@ function createWriter(o) {
                     if (handedBack) continue;                     // (released while this round ran)
                     if (st.state !== 'aktiv') { st.state = 'aktiv'; st.reason = null; }
                     if (busy) { st.fadeRounds++; await sleep(roundGapMs); continue; }
-                    if (st.fadeRounds) { st.lastFadeRounds = st.fadeRounds; st.fadeRounds = 0; }
+                    if (st.fadeRounds) { trace('fadeDone', { rounds: st.fadeRounds, fadeMs: st.lastFadeMs }); st.lastFadeRounds = st.fadeRounds; st.fadeRounds = 0; }
                     if (!wrote) await idle();
                 } catch (e) {
                     fails++;
                     st.reason = String((e && e.message) || e);
+                    trace('fail', { reason: st.reason, inARow: fails, stop: fails >= MAX_FAILS });
                     log.warn('ambient: ' + st.reason + ' (' + fails + '. Fehlschlag in Folge)');
                     if (fails >= MAX_FAILS) { st.state = 'fehler'; stopped = true; break; }
                     await sleep(500 * fails);
@@ -276,6 +293,7 @@ function createWriter(o) {
             if (handedBack || !fade.target()) return;
             Object.keys(sent).forEach((k) => { delete sent[k]; });     // all again: the hold runs out after 254 s
             renewing = true;
+            trace('renew', {});
             poke();
         }, RENEW_MS);
         if (renewTimer && renewTimer.unref) renewTimer.unref();
@@ -290,7 +308,9 @@ function createWriter(o) {
             const b = opts.bright != null ? Math.max(5, Math.min(100, Math.round(opts.bright))) : bright;
             if (b !== bright) bright = b;
             // after a hand back the modules show the car's colour: the first frame is set, not faded from ours
+            const from = fade.at(now);
             fade.set(frame, now, handedBack ? 0 : (opts.ms || 0));
+            trace('show', { upper: frame.upper, lower: frame.lower, from: handedBack ? 'Werkfarbe' : from, ms: handedBack ? 0 : (opts.ms || 0), bright: b });
             if (handedBack) { Object.keys(sent).forEach((k) => { delete sent[k]; }); handedBack = false; }
             if (fade.busy(now)) st.lastFadeMs = opts.ms || 0;
             if (stopped && st.state === 'fehler' && opts.retry) { stopped = false; fails = 0; st.state = 'bereit'; }
@@ -306,13 +326,14 @@ function createWriter(o) {
             if (renewTimer) { clock.clearInterval(renewTimer); renewTimer = null; }
             if (was || !mods || !diag) { st.state = st.state === 'fehler' ? 'fehler' : 'bereit'; return Promise.resolve(); }
             st.state = 'zurückgegeben';
+            trace('release', { modules: mods.length });
             const list = mods.slice();
             const next = (i) => (i >= list.length ? Promise.resolve() : req(0x2E, frameRelease(list[i])).catch(() => null).then(() => next(i + 1)));
             log.info('ambient: Module an die Werkfarbe zurückgegeben');
             return next(0);
         },
         stop() { const p = this.release(); stopped = true; poke(); return p; },
-        stats: () => Object.assign({}, st, { fading: fade.busy(clock.now()), target: fade.target(), bright: bright, handedBack: handedBack,
+        stats: () => Object.assign({}, st, { busy: diag && diag.busy || 0, fading: fade.busy(clock.now()), target: fade.target(), bright: bright, handedBack: handedBack,
             modules: mods ? mods.map((m) => ({ name: m.name, zone: m.zone })) : [] }),
         setDiag(d) { diag = d; },
         hasDiag: () => !!diag,
