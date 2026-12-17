@@ -302,12 +302,13 @@ test('Einstellungsblatt: Abschnitte über der ersten angebotenen Zeile, Version 
     const sh = listSheet(settings, 'Settings', { version: '9.9.9', heading: true, theme: { sel: '#4c7fd6' }, words: { Version: 'Version' } });
     let rows = sh.rows();
     assert.deepStrictEqual(rows.filter((r) => r.section).map((r) => r.section), ['Display', 'Glow', 'Ambient light', 'Night', 'Idle mode', 'General']);
-    assert.strictEqual(rows[0].label, 'Design');
-    assert.strictEqual(rows[1].label, 'Customise player', 'the page "Customise player" under the design');
-    assert.strictEqual(rows[1].kind, 'more'); assert.ok(!rows[1].section);
-    assert.strictEqual(rows[2].label, 'Moving cover colours'); assert.strictEqual(rows[2].section, 'Glow');
+    assert.strictEqual(rows[0].label, 'View');
+    assert.strictEqual(rows[1].label, 'Design');
+    assert.strictEqual(rows[2].label, 'Customise player', 'the page "Customise player" under the design');
+    assert.strictEqual(rows[2].kind, 'more'); assert.ok(!rows[2].section);
+    assert.strictEqual(rows[3].label, 'Moving cover colours'); assert.strictEqual(rows[3].section, 'Glow');
     // its own page: three sections, the ink, five switches, the side (Classic)
-    sh.focus = 1; sh.choose();
+    sh.focus = 2; sh.choose();
     let g = sh.rows();
     assert.deepStrictEqual(g.filter((r) => r.section).map((r) => r.section), ['Colour', 'Show', 'Layout']);
     assert.deepStrictEqual(g.map((r) => r.label), ['Elements', 'Title', 'Artist', 'Album', 'Time line', 'Buttons', 'Button side']);
@@ -324,11 +325,11 @@ test('Einstellungsblatt: Abschnitte über der ersten angebotenen Zeile, Version 
     assert.deepStrictEqual(g.map((r) => r.label), ['Title', 'Artist', 'Time line', 'Buttons']);
     assert.strictEqual(g[0].section, 'Show');
     assert.strictEqual(sh.back(), null);                  // back: the main list, on the group's row
-    assert.strictEqual(sh.focus, 1);
+    assert.strictEqual(sh.focus, 2);
     values.design = 'ring';                               // Ring: the page still there, without side and album
     rows = sh.rows();
     assert.strictEqual(rows[0].section, 'Display');
-    assert.strictEqual(rows[1].label, 'Customise player');
+    assert.strictEqual(rows[2].label, 'Customise player');
     assert.ok(rows.every((r) => r.label.indexOf("(") < 0), 'short labels, no brackets');
     const R = new Recorder(1600, 520); const said = []; const t0 = R.text.bind(R);
     R.text = function (x) { said.push(String(x)); return t0.apply(null, arguments); };

@@ -2,7 +2,7 @@
   "id": "afterglow",
   "title": "Afterglow",
   "description": "Your music, in colour. Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours, and (optional, off by default) the cover's colours on the ambient light. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
-  "version": "0.9.5",
+  "version": "0.10.0",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -100,6 +100,23 @@
     }
   ],
   "settings": [
+    {
+      "key": "view",
+      "label": "View",
+      "section": "Display",
+      "type": "choice",
+      "default": "full",
+      "options": [
+        [
+          "full",
+          "Full screen"
+        ],
+        [
+          "oem",
+          "With status bar (like BMW apps)"
+        ]
+      ]
+    },
     {
       "key": "design",
       "label": "Design",
@@ -576,6 +593,9 @@
       "Wave": "Welle",
       "Night (black)": "Nacht (schwarz)",
       "Colour field with dock": "Farbfläche mit Dock",
+      "View": "Ansicht",
+      "Full screen": "Vollbild",
+      "With status bar (like BMW apps)": "Mit Statusleiste (wie BMW-Apps)",
       "Off": "Aus",
       "Calm": "Ruhig",
       "Lively": "Lebendig",

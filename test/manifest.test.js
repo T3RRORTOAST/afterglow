@@ -91,3 +91,17 @@ test('mgu-repo.json: Renderer und Controller-Gate', () => {
     assert.strictEqual(repo.apps.requires['idrive7-renderd'], prebuilt.version);
     assert.strictEqual(repo.apps.requires['mgu-inputgate'], '1.0.0');
 });
+test('app.json: Ansicht - Vollbild als Standard, mit Statusleiste wählbar, vor dem Design, deutsch', () => {
+    const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
+    const i = spec.settings.findIndex((s) => s.key === 'view'), s = spec.settings[i];
+    assert.ok(s, 'setting "view"');
+    assert.strictEqual(s.type, 'choice');
+    assert.strictEqual(s.default, 'full');
+    assert.strictEqual(s.section, 'Display');
+    assert.deepStrictEqual(s.options.map((o) => o[0]), ['full', 'oem']);
+    assert.ok(i < spec.settings.findIndex((x) => x.key === 'design'), 'before the design');
+    const lang = require(path.join(APP, 'lang.js'));
+    [s.label].concat(s.options.map((o) => o[1])).forEach((w) => assert.ok(lang.DE[w], 'German for ' + w));
+    assert.strictEqual(spec.version, '0.10.0');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').indexOf('version-0.10.0-') >= 0, 'README badge');
+});
