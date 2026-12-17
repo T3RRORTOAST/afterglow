@@ -121,11 +121,20 @@ function createAmbient(o) {
             + (first ? '' : ', Übergang ' + (ms ? ms + ' ms' : 'Welle')));
     }
 
+    // The car sends its condition about 10 times a second (car test 2026-12-17): only a change goes to the log,
+    // with the status name and how many messages came since the last entry.
+    let vSeen = 0, vLast = null;
     function vehicle(v) {
         const n = condCode(v);
-        let raw;
-        try { raw = JSON.stringify(v); } catch (e) { raw = String(v); }
-        trace('vehicle', { raw: raw && raw.length > 200 ? raw.slice(0, 200) + '…' : raw, code: n, inCar: inCar(n) });
+        vSeen++;
+        const name = v && typeof v === 'object' && typeof v.statusConditionVehicle === 'string' ? v.statusConditionVehicle : null;
+        const sig = n + '/' + name;
+        if (sig !== vLast) {
+            let raw;
+            if (vLast === null) { try { raw = JSON.stringify(v); } catch (e) { raw = String(v); } }
+            trace('vehicle', { code: n, status: name, inCar: inCar(n), messages: vSeen, raw: raw && raw.length > 600 ? raw.slice(0, 600) + '…' : raw });
+            vLast = sig; vSeen = 0;
+        }
         if (n === null || n === cond) return;
         cond = n;
         log.info('ambient: Fahrzeugzustand ' + n + (inCar(n) ? ' (im Auto)' : ' (verlassen)'));

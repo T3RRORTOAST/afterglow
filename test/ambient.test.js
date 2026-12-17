@@ -214,6 +214,8 @@ test('ambient: Protokoll - jeder Schreibvorgang mit Dauer und Antwort, Ablehnung
     await wait(20);
     const kinds = new Set(ev.map((e) => e.ev));
     ['vehicle', 'pick', 'state', 'show', 'modules', 'uds', 'round'].forEach((k) => assert.ok(kinds.has(k), 'missing ' + k + ': ' + Array.from(kinds)));
+    const sh = ev.filter((e) => e.ev === 'show')[0];
+    assert.ok(sh.fadeMs === 0 && sh.ms === undefined, 'fade time has its own field: ' + JSON.stringify(sh));
     const uds = ev.filter((e) => e.ev === 'uds');
     assert.ok(uds.some((e) => e.sid === '22' && e.req === 'F1 50' && e.ok && /62 F1 50 0F 26 80/.test(e.reply)));
     const refused = uds.filter((e) => !e.ok && e.err === 'NRC 31');
@@ -238,4 +240,20 @@ test('ambient: Protokolldatei - JSON-Zeilen, bei voller Datei nach .1', () => {
     const none = L.createTrace(null);
     none('x', {});
     assert.strictEqual(none.count(), 1);
+});
+
+test('ambient: Protokoll - Fahrzeugzustand nur bei Änderung (Auto sendet ~10/s)', () => {
+    const ev = [];
+    const w = { show() {}, release() {}, stats: () => ({}) };
+    const amb = A.createAmbient({ settings: { get: () => 'off' }, media: { state: () => ({}) }, writer: w,
+        trace: (e, f) => ev.push(Object.assign({ ev: e }, f)) });
+    for (let i = 0; i < 50; i++) amb.vehicle({ statusConditionVehicle: 'WOHNEN', aliveConditionVehicle: i });
+    for (let i = 0; i < 20; i++) amb.vehicle({ statusConditionVehicle: 'PRUEFEN_ANALYSE', aliveConditionVehicle: i });
+    const v = ev.filter((e) => e.ev === 'vehicle');
+    assert.strictEqual(v.length, 2, JSON.stringify(v));
+    assert.strictEqual(v[0].status, 'WOHNEN');
+    assert.ok(v[0].raw, 'first entry keeps the raw message');
+    assert.strictEqual(v[1].status, 'PRUEFEN_ANALYSE');
+    assert.strictEqual(v[1].messages, 50);
+    assert.ok(!v[1].raw);
 });

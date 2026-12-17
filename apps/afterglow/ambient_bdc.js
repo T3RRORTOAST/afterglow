@@ -310,7 +310,7 @@ function createWriter(o) {
             // after a hand back the modules show the car's colour: the first frame is set, not faded from ours
             const from = fade.at(now);
             fade.set(frame, now, handedBack ? 0 : (opts.ms || 0));
-            trace('show', { upper: frame.upper, lower: frame.lower, from: handedBack ? 'Werkfarbe' : from, ms: handedBack ? 0 : (opts.ms || 0), bright: b });
+            trace('show', { upper: frame.upper, lower: frame.lower, from: handedBack ? 'Werkfarbe' : from, fadeMs: handedBack ? 0 : (opts.ms || 0), bright: b });
             if (handedBack) { Object.keys(sent).forEach((k) => { delete sent[k]; }); handedBack = false; }
             if (fade.busy(now)) st.lastFadeMs = opts.ms || 0;
             if (stopped && st.state === 'fehler' && opts.retry) { stopped = false; fails = 0; st.state = 'bereit'; }
