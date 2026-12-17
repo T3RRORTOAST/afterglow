@@ -42,7 +42,7 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour, nightMode: o.nightMode, nightStrength: o.nightStrength, nightTest: o.nightTest })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour, nightMode: o.nightMode, nightStrength: o.nightStrength, nightTest: o.nightTest, ambient: o.ambient, ambientZones: o.ambientZones })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
         display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
@@ -108,10 +108,10 @@ test('main: Demo, Vollbild und Diagnose zusammen (GPU-Vollbild)', () => withTime
     cv.targets.find((t) => t.key === 'diag_next').run();
     cv = await st.loops.PLAYER().then(() => st.last);
     assert.ok(cv.said.indexOf('Diagnose · Cover') >= 0);
-    assert.ok(cv.said.some((x) => /Seite 2\/4/.test(x)));
+    assert.ok(cv.said.some((x) => /Seite 2\/5/.test(x)));
     cv.targets.find((t) => t.key === 'diag_prev').run(); cv.targets.find((t) => t.key === 'diag_prev').run();
     cv = await st.loops.PLAYER().then(() => st.last);
-    assert.ok(cv.said.indexOf('Diagnose · System') >= 0);
+    assert.ok(cv.said.indexOf('Diagnose · Ambiente') >= 0);
     // the controller: the first turn brings the ring up (on "next"), a press presses it, turned right: close
     c(0, 11); c(1, 11); c(0, 11);
     cv = await st.loops.PLAYER().then(() => st.last);
@@ -420,7 +420,7 @@ test('main: Diagnose im Auto - Probe erst mit der Diagnose, nur watch, Datei ohn
     await wait(300);                                             // the report file written when the diagnosis opened
     const txt = fsm.readFileSync(path.join(st.ctx.dataDir, 'diagnose.txt'), 'utf8');
     const json = fsm.readFileSync(path.join(st.ctx.dataDir, 'diagnose.json'), 'utf8');
-    assert.ok(/== 3\/4 Schnittstellen ==/.test(txt), txt);
+    assert.ok(/== 3\/5 Schnittstellen ==/.test(txt), txt);
     assert.ok(!/Lied Y|Interpret X/.test(txt + json), 'no titles in the report file');
     assert.ok(JSON.parse(json).probe, 'probe brief in the json');
     assert.ok(JSON.parse(json).probe.status.some((r) => r.instance === 'ExternalDeviceBtA' && r.updates > 0), 'fed MediaPlayer values reach the probe');
@@ -914,3 +914,19 @@ test('Kurz erklärt: Viertelkreise aus den Bildschirmecken, Symbol und Worte rec
     assert.ok(Math.hypot(at.x + H.w, at.y + H.h) <= r - 11, 'clear of the mark\'s edge');
     assert.ok(at.y > 0.45 * r, 'low in the mark, away from the very corner');
 });
+
+test('main: Ambientelicht nach Cover - aus: kein BDC; an mit Demo: nur der simulierte BDC bekommt die Coverfarben', () => withTimers(async () => {
+    const off = fakeCtx({ full: true, demo: 'on' });
+    await impl.start(off.ctx);
+    await wait(700);
+    assert.ok(!off.logs.some((l) => /ambient: (simulated|TASU)/.test(l)), 'off by default: no link at all');
+    const st = fakeCtx({ full: true, demo: 'on', ambient: 'bdc' });
+    await impl.start(st.ctx);
+    const t0 = Date.now();
+    while (!st.logs.some((l) => /ambient: Linien #/.test(l)) && Date.now() - t0 < 6000) await wait(50);
+    assert.ok(st.logs.some((l) => /ambient: simulated BDC \(no SOME\/IP here\)/.test(l)), st.logs.filter((l) => /ambient/.test(l)).join(' | '));
+    const line = st.logs.filter((l) => /ambient: Linien #/.test(l))[0];
+    assert.ok(line, 'colours picked: ' + st.logs.filter((l) => /ambient/.test(l)).join(' | '));
+    const hexes = line.match(/#[0-9A-F]{6}/g).map((h) => [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16)));
+    hexes.forEach((c) => assert.strictEqual(Math.max.apply(null, c), 254, 'bright: ' + line));
+}));

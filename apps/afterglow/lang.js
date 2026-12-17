@@ -92,6 +92,23 @@ const DE = {
     'Auto': 'Auto',
     'Always': 'Immer',
     'Never': 'Nie',
+    // ambient light (ambient.js)
+    'Ambient light': 'Ambientelicht',
+    'Cover colours on the ambient light': 'Cover-Farben aufs Ambientelicht',
+    'On (writes to the car, BDC)': 'An (schreibt per BDC ans Auto)',
+    'Zones': 'Zonen',
+    'Two colours: lines and footwell': 'Zwei Farben: Linien und Fußraum',
+    'Lines in the cover colour, footwell white': 'Linien in Cover-Farbe, Fußraum weiß',
+    'One colour everywhere': 'Eine Farbe überall',
+    'Change at a new song': 'Wechsel beim nächsten Lied',
+    'Fast (wave, ~2.5 s)': 'Schnell (Welle, ca. 2,5 s)',
+    'Medium (~6 s)': 'Mittel (ca. 6 s)',
+    'Gentle (~12 s)': 'Sanft (ca. 12 s)',
+    'Black-and-white cover': 'Schwarz-Weiß-Cover',
+    'White': 'Weiß',
+    'Keep the last colour': 'Letzte Farbe behalten',
+    "The car's own colour": 'Werkfarbe des Autos',
+    'Brightness': 'Helligkeit',
 };
 
 let cur = 'en';

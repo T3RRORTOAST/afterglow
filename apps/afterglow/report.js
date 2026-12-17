@@ -15,7 +15,7 @@
 const path = require('path');
 
 const ROWS = 12;
-const NAMES = ['Quelle', 'Cover', 'Schnittstellen', 'System'];
+const NAMES = ['Quelle', 'Cover', 'Schnittstellen', 'System', 'Ambiente'];
 
 /** 'ffd8ff..' -> 'JPEG', '89504e47' -> 'PNG' (the first bytes of a cover, as hex) */
 function headFormat(head) {
@@ -120,6 +120,7 @@ function pages(src, now, forFile) {
         { name: NAMES[1], rows: safeRows(() => coverRows(src, now), 'Cover') },
         { name: NAMES[2], rows: src.probe ? safeRows(() => src.probe.rows({ noText: !!forFile }), 'Probe') : [['Status', 'nicht aktiv (Demo oder keine SOME/IP)']] },
         { name: NAMES[3], rows: safeRows(() => systemRows(src, now), 'System') },
+        { name: NAMES[4], rows: src.ambient ? safeRows(() => src.ambient.rows(), 'Ambiente') : [['Status', 'nicht geladen']] },
     ];
 }
 

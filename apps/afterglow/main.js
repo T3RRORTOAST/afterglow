@@ -41,6 +41,10 @@ const lang = require('./lang');
 const I = require('./img');
 const tour = require('./tour');
 const night = require('./night');
+const AB = require('./ambient_bdc');
+const { createAmbient } = require('./ambient');
+const { createSimBdc } = require('./ambient_sim');
+const { Diag } = require('./kit/diag');
 const { headFormat } = report;
 
 const W = 1600, H = 520;                         // the app's logical page (software path, DIAG)
@@ -74,6 +78,8 @@ const VEHICLE = 'de.bmw.infotainment.vehicle.Vehicle';        // statusDayNightC
 const REPORT_FIRST_MS = 90000;                   // the report file: first written this long after the start,
 const REPORT_MS = 10 * 60000;                    // then this often (and every 10 s while the diagnosis shows)
 const HMICTX = 'de.bmw.infotainment.hmi.hmicontext.HMIContext';   // currentDisplayLanguage: the page's language
+const VCOND = 'de.bmw.infrastructure.VehicleCondition';     // ambient light: the car left hands the colour back
+const AMBIENT_TICK_MS = 300;                     // the ambient light looks at the song and its settings this often
 
 /* ---------- controller events (FrontCCU.statusRotaryEncoderState, enums as numbers or names) ---------- */
 const PUSH = { KEINE_BETAETIGUNG: 0, DREHGEBER_KURZ_GEDRUECKT: 1, DREHGEBER_LANG_GEDRUECKT: 2, UNWIRKSAM: 3, SIGNAL_UNGUELTIG: 15 };
@@ -510,6 +516,40 @@ mgu.run({
                 },
             }, log).then((s) => log.info('day/night ' + (s.error ? 'not subscribed: ' + s.error : 'subscribed')));
         }
+        /*
+         * Ambient light by the cover (setting "ambient", off by default; ambient.js): the shown song's cover colours on
+         * the car's ambient lighting, through the body controller. Also while another screen shows: the cover is
+         * decoded for the player anyway. The link to the BDC is made only once the setting is on; without a car (PC,
+         * emulator) or with demo data a simulated BDC takes the writes (the G23's 12 modules), never the car.
+         */
+        const ambWriter = AB.createWriter({ log });
+        let ambLinked = false;
+        function ambLink() {
+            if (ambLinked) return;
+            ambLinked = true;
+            if (!native || demo) {
+                ambWriter.setDiag(createSimBdc({}));
+                log.info('ambient: simulated BDC (' + (native ? 'demo data' : 'no SOME/IP here') + ')');
+                return;
+            }
+            const d = new Diag(ctx.signals, log);
+            d.quiet = true; d.busyLog = false;
+            d.init().then(() => {
+                if (d.p) { ambWriter.setDiag(d); log.info('ambient: TASU link ready'); } else log.warn('ambient: no TASU link (' + d.error + ')');
+            });
+        }
+        const ambient = createAmbient({ settings, media, log, writer: ambWriter,
+            coverFor: (m) => shownEntry(m),
+            paletteOf: (e) => { if (!e.pal) e.pal = glow.palette(e.sharp); return e.pal; } });
+        const ambTimer = setInterval(() => {
+            if (settings.get('ambient') === 'bdc') ambLink();
+            if (ambWriter.hasDiag()) ambient.tick();
+        }, AMBIENT_TICK_MS);
+        if (ambTimer.unref) ambTimer.unref();
+        if (native && ctx.signals && ctx.signals.watch) {
+            ctx.signals.watch(VCOND, '1', { VehicleCondition: (v) => ambient.vehicle(v) }, log)
+                .then((r) => log.info('vehicle condition ' + (r && r.error ? 'not subscribed: ' + r.error : 'subscribed')));
+        }
         ui.onClick('BTN_DIAG', () => (diagOn ? closeDiag() : openDiag()));
         // the controller to this page while it shows full-screen on the renderer (BACK and MENU still work)
         function sync() {
@@ -783,7 +823,7 @@ mgu.run({
                 + (ctx.display && ctx.display.gpuStats ? ', Renderer ' + ctx.display.gpuStats.fps + ' fps, ' + (ctx.display.gpuStats.avgUs / 1000).toFixed(1) + ' ms' : '')
                 + ', Sprache ' + lang.get() + (hmiRaw ? ' (HMI ' + hmiRaw + ')' : '')
                 : 'Software (PNG), ohne Ruhemodus') };
-        const diagSrc = { media, covers, info, players, probe: null, dir: ctx.dataDir || null, lastWrite: null };
+        const diagSrc = { media, covers, info, players, ambient, probe: null, dir: ctx.dataDir || null, lastWrite: null };
         let writing = false, diagSeenAt = 0;
         /*
          * The media probe (probe.js: the other media interfaces, per source, and the SOME/IP catalog; read-only) runs only

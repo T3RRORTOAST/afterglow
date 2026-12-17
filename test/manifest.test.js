@@ -20,7 +20,7 @@ test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfa
     const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
     const { TARGETS } = require(path.join(APP, 'probe.js'));
     const { AM, AM_INSTANCE, AM_METHODS } = require(path.join(APP, 'players.js'));
-    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU].concat(TARGETS.map((t) => t.iface), [AM, HMICTX, 'de.bmw.infotainment.vehicle.Vehicle']));
+    assert.deepStrictEqual(Object.keys(spec.signals), [IFACE, CCU].concat(TARGETS.map((t) => t.iface), [AM, HMICTX, 'de.bmw.infotainment.vehicle.Vehicle', 'com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu', 'de.bmw.infrastructure.VehicleCondition']));
     // the car's day or night (night.js): read only
     assert.deepStrictEqual(spec.signals['de.bmw.infotainment.vehicle.Vehicle'], { _optional: spec.signals['de.bmw.infotainment.vehicle.Vehicle']._optional, statusDayNightChangeOver: 'rs' });
     // the HMI's display language (lang.js): read only
@@ -44,6 +44,9 @@ test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfa
     });
     // the only methods: MediaPlayer's buttons and seek, the audio manager's mute (pause, players.js); no setter anywhere
     const { MP, METHODS } = require(path.join(APP, 'players.js'));
+    const TASU = 'com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu';
+    assert.deepStrictEqual(Object.keys(spec.signals[TASU]).sort(), ['_broadcasts', '_instances', '_methods', '_optional']);
+    assert.deepStrictEqual(spec.signals['de.bmw.infrastructure.VehicleCondition'], { _optional: spec.signals['de.bmw.infrastructure.VehicleCondition']._optional, VehicleCondition: 's' });
     assert.deepStrictEqual(spec.signals[MP]._methods, METHODS);
     assert.deepStrictEqual(METHODS, ['sendButtonEvent', 'setTime']);
     assert.deepStrictEqual(spec.signals[AM], Object.assign({ _optional: spec.signals[AM]._optional }, { _instances: AM_INSTANCE, _methods: AM_METHODS }));
@@ -54,8 +57,12 @@ test('app.json: HmiMediaState und Drehgeber unverändert, dazu die Probe-Interfa
         assert.ok(e && typeof e === 'object' && !Array.isArray(e), i + ': must be an object, not "*"');
         assert.ok(typeof e._optional === 'string' && e._optional.length > 0, i + ': _optional (a unit without it still runs the app)');
         Object.keys(e).forEach((k) => {
+            // the one exception: the ambient light (ambient_bdc.js, off by default) talks UDS to the BDC through TASU
+            if (i === TASU && (k === '_methods' || k === '_broadcasts')) {
+                assert.deepStrictEqual(e[k], k === '_methods' ? ['sendTasuRequest'] : ['sendTasuResponse']); return;
+            }
             assert.ok(k !== '_broadcasts', i + ': ' + k + ' not allowed');
-            if (k === '_methods') { assert.ok(i === MP || i === AM, i + ': methods only on MediaPlayer and the audio manager'); return; }
+            if (k === '_methods') { assert.ok(i === MP || i === AM, i + ': methods only on MediaPlayer, the audio manager and TASU'); return; }
             if (k.charAt(0) === '_') { assert.ok(['_optional', '_instances'].indexOf(k) >= 0, i + ': unknown ' + k); return; }
             assert.ok(/^(r|s|rs)$/.test(e[k]), i + '.' + k + ': ' + e[k] + ' (only r / s)');
         });

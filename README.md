@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.8.0-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.9.0-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -327,6 +327,36 @@ HMI's settings list, without a title of its own (`"settingsTitle": ""`).
   be removed in the HMI's home-screen editing.
 - Seeking right to the start goes to 0:01: in the G23 `setTime(0)` was not taken, every other time was.
 
+## Ambient light by the cover (beta, off by default)
+
+Setting **Ambient light › Cover colours on the ambient light**. On, the song's cover colours go onto the car's own
+ambient lighting and change with the song - also while another screen shows. Off (the default), the app does not even
+open the link to the car.
+
+- **The way:** UDS through the head unit's TASU to the body controller (BDC 0x40), the same way as our own ambient app
+  (`T3RRORTOAST/ambient-colorwheel`, `gs_ambient`): the BDC must answer as `BDC_G05` (0F2680); it lists its RGB modules
+  (`22 DA5F` / `22 E3D1`) and takes a colour per module for up to 254 s (`2E DA5E` / `2E E3D1`), written again every
+  2 minutes. Nothing is coded; when the app ends, the car takes over by itself after at most 254 s.
+- **Only light colours:** an LED cannot show a dark colour, so every colour is taken at full value - navy becomes blue,
+  brown becomes orange (`ambient_color.js`). Afterglow's night mode does **not** apply here: at night the light keeps
+  the same colours. The brightness is its own setting (40-100 %).
+- **Two zones**, as BMW's own two-colour pairs: the *lines* (dash and door lines) and *below* (footwells, door pockets,
+  trays). *Two colours*: lines the cover's main colour, below its second (white when the cover has only one hue);
+  *Lines in the cover colour, footwell white*; or *One colour everywhere*. The roof light cannot be reached this way
+  (it follows the car's own colour; KB `signals/AMBIENT_SIGNALS.md`).
+- **Black-and-white covers:** *White* (default), *Keep the last colour* or *The car's own colour* - never dark, never off.
+- **The change at a new song.** A write takes ~200 ms on the MGU and the modules do not fade by themselves; the G23 has
+  12 modules, so one round over all is ~2.4 s. *Fast*: with two colours a wave - each module once, straight to its new
+  colour, the dash from the middle out, the doors, then the footwell; with one colour a real 2.5 s fade with one write
+  per bus (NAD 0) a step. *Medium* (6 s) and *Gentle* (12 s) fade in steps, each module getting the colour of the moment
+  its own write goes out, so neighbouring segments never drift apart.
+- **When it hands back:** setting off, the car parked or locked (`VehicleCondition`), or 30 s without any song.
+- **Only one app may drive the ambient light:** not together with `gs_ambient`'s "BDC-Licht", IterioDev's comfort tool
+  or `ambient_config`.
+- Diagnosis page **Ambiente**: state, the two colours, modules, write and round times, whether NAD 0 is taken. Without
+  a car (PC, emulator) or with demo data a simulated BDC takes the writes. `node tools/ambient_preview.js` writes
+  `preview/ambient.html`: sample covers with the colours each zone setting gives, and the wave's timing.
+
 ## Structure
 
 ```
@@ -342,6 +372,8 @@ apps/afterglow/
   slice.js    runs long work in slices of a few ms, the page drawing on between them
   glow.js     the glow: colours from the cover, cloud paths per mode, triangles per frame, its own clock
   night.js    the night mode: bright tones darker (a soft shoulder), the car's day/night signal
+  ambient.js  ambient light by the cover: when to write, when to hand back (ambient_color.js picks the colours,
+              ambient_bdc.js writes them to the BDC, ambient_sim.js is a BDC for the PC and the tests)
   hitch.js    stutter meter: renderer ticks, the app's answers, Node's garbage collections
   lang.js     English and German words, the HMI language, the settings' labels
   tour.js     the quick tour on the first start (where the settings and the diagnosis are)
@@ -349,7 +381,7 @@ apps/afterglow/
   designs.js  the eight designs' overlays (text, timeline, buttons)
   diag.js     draws the diagnosis in the full screen (page, paging, closing)
   NOTICE      origin and licence texts, goes into the package
-  report.js   diagnosis in four pages and as a file (diagnose.txt / diagnose.json)
+  report.js   diagnosis in five pages and as a file (diagnose.txt / diagnose.json)
   fmt.js      times, shortening, easing
   icon.png    app icon, 140×140 (tools/make_np_icon.js)
 kit/          copy of cauliflowermossgrape/idrive7-apps (runtime, renderer 2.1.11, tools)

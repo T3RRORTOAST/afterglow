@@ -1,8 +1,8 @@
 {
   "id": "afterglow",
   "title": "Afterglow",
-  "description": "Your music, in colour. Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
-  "version": "0.8.0",
+  "description": "Your music, in colour. Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours, and (optional, off by default) the cover's colours on the ambient light. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
+  "version": "0.9.0",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -67,6 +67,20 @@
     "de.bmw.infotainment.vehicle.Vehicle": {
       "_optional": "Tag oder Nacht nach dem Auto: dämpft nachts helle Farben (nur lesend)",
       "statusDayNightChangeOver": "rs"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_optional": "Ambient light by the cover (off by default): UDS to the body controller (BDC 0x40) - reads its light modules, writes their colour for up to 254 s (2E DA5E / E3D1); nothing else",
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ]
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "_optional": "Ambient light: the car left (parked, locked) hands the colour back, so nothing keeps the car awake (read only)",
+      "VehicleCondition": "s"
     }
   },
   "screens": [
@@ -304,6 +318,112 @@
       }
     },
     {
+      "key": "ambient",
+      "label": "Cover colours on the ambient light",
+      "section": "Ambient light",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "bdc",
+          "On (writes to the car, BDC)"
+        ]
+      ]
+    },
+    {
+      "key": "ambientZones",
+      "label": "Zones",
+      "section": "Ambient light",
+      "type": "choice",
+      "default": "two",
+      "options": [
+        [
+          "two",
+          "Two colours: lines and footwell"
+        ],
+        [
+          "accent",
+          "Lines in the cover colour, footwell white"
+        ],
+        [
+          "one",
+          "One colour everywhere"
+        ]
+      ],
+      "when": {
+        "ambient": "bdc"
+      }
+    },
+    {
+      "key": "ambientFade",
+      "label": "Change at a new song",
+      "section": "Ambient light",
+      "type": "choice",
+      "default": "fast",
+      "options": [
+        [
+          "fast",
+          "Fast (wave, ~2.5 s)"
+        ],
+        [
+          "medium",
+          "Medium (~6 s)"
+        ],
+        [
+          "soft",
+          "Gentle (~12 s)"
+        ]
+      ],
+      "when": {
+        "ambient": "bdc"
+      }
+    },
+    {
+      "key": "ambientGrey",
+      "label": "Black-and-white cover",
+      "section": "Ambient light",
+      "type": "choice",
+      "default": "white",
+      "options": [
+        [
+          "white",
+          "White"
+        ],
+        [
+          "keep",
+          "Keep the last colour"
+        ],
+        [
+          "car",
+          "The car's own colour"
+        ]
+      ],
+      "when": {
+        "ambient": "bdc"
+      }
+    },
+    {
+      "key": "ambientBright",
+      "label": "Brightness",
+      "section": "Ambient light",
+      "type": "number",
+      "steps": [
+        40,
+        60,
+        80,
+        100
+      ],
+      "unit": "%",
+      "default": 100,
+      "when": {
+        "ambient": "bdc"
+      }
+    },
+    {
       "key": "nightMode",
       "label": "Dim bright colours at night",
       "section": "Night",
@@ -501,7 +621,23 @@
       "Gentle": "Sanft",
       "Strong": "Stark",
       "Night": "Nacht",
-      "Test: simulate night": "Test: Nacht simulieren"
+      "Test: simulate night": "Test: Nacht simulieren",
+      "Ambient light": "Ambientelicht",
+      "Cover colours on the ambient light": "Cover-Farben aufs Ambientelicht",
+      "On (writes to the car, BDC)": "An (schreibt per BDC ans Auto)",
+      "Zones": "Zonen",
+      "Two colours: lines and footwell": "Zwei Farben: Linien und Fußraum",
+      "Lines in the cover colour, footwell white": "Linien in Cover-Farbe, Fußraum weiß",
+      "One colour everywhere": "Eine Farbe überall",
+      "Change at a new song": "Wechsel beim nächsten Lied",
+      "Fast (wave, ~2.5 s)": "Schnell (Welle, ca. 2,5 s)",
+      "Medium (~6 s)": "Mittel (ca. 6 s)",
+      "Gentle (~12 s)": "Sanft (ca. 12 s)",
+      "Black-and-white cover": "Schwarz-Weiß-Cover",
+      "White": "Weiß",
+      "Keep the last colour": "Letzte Farbe behalten",
+      "The car's own colour": "Werkfarbe des Autos",
+      "Brightness": "Helligkeit"
     }
   }
 }

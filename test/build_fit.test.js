@@ -12,6 +12,8 @@ const HMS = 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState';
 const CCU = 'de.bmw.infotainment.controlelements.FrontCCU';
 const MP = 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer';
 const CPM = 'de.bmw.infotainment.a4a.carplay.CarPlayManager';
+const TASU = 'com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu';
+const VCOND = 'de.bmw.infrastructure.VehicleCondition';
 const AM = 'org.genivi.am.commandinterface.CommandControl';
 const OURS = [HMS, CCU, MP, CPM, AM];
 
@@ -42,9 +44,9 @@ function readOnly(p) {
         const e = p[i];
         if (!e) return;
         assert.ok(e && typeof e === 'object', i + ' is an object');
-        assert.ok(!e.broadcasts, i + ': no broadcasts');
-        // methods: only MediaPlayer's buttons and seek, the audio manager's mute (pause; players.js)
-        const allowed = i === MP ? ['sendButtonEvent', 'setTime'] : i === AM ? ['setSinkMuteState'] : [];
+        assert.ok(!e.broadcasts || (i === TASU && String(e.broadcasts) === 'sendTasuResponse'), i + ': no broadcasts');
+        // methods: only MediaPlayer's buttons and seek, the audio manager's mute (pause; players.js), TASU (ambient light)
+        const allowed = i === MP ? ['sendButtonEvent', 'setTime'] : i === AM ? ['setSinkMuteState'] : i === TASU ? ['sendTasuRequest'] : [];
         if (e.methods) { assert.ok(allowed.length, i + ': no methods'); e.methods.forEach((m) => assert.ok(allowed.indexOf(m) >= 0, i + ': ' + m)); }
         Object.keys(e.attributes || {}).forEach((k) => assert.ok(/^[rs]+$/.test(e.attributes[k]), i + '.' + k));
     });
@@ -72,7 +74,7 @@ test('build: Einheit ohne MediaPlayer und CarPlayManager - beide fallen weg, der
     assert.strictEqual(r.proxies[CPM], null);
     assert.strictEqual(r.proxies[AM], null);
     assert.deepStrictEqual(r.proxies[HMS], { instances: 'HMI_CID', attributes: { playerMetadata: 'rs', trackProgress: 'rs', coverArt: 'rs' } });
-    assert.deepStrictEqual(Object.keys(r.missing).sort(), [AM, CPM, MP, 'de.bmw.infotainment.hmi.hmicontext.HMIContext', 'de.bmw.infotainment.vehicle.Vehicle'].sort());
+    assert.deepStrictEqual(Object.keys(r.missing).sort(), [AM, CPM, MP, TASU, VCOND, 'de.bmw.infotainment.hmi.hmicontext.HMIContext', 'de.bmw.infotainment.vehicle.Vehicle'].sort());
     readOnly(r.proxies);
 });
 

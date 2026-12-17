@@ -49,7 +49,7 @@ test('report: Datei json+txt, ohne Titel, ohne Datenordner kein Absturz', async 
     const j = JSON.parse(fs.readFileSync(path.join(dir, 'diagnose.json'), 'utf8'));
     assert.strictEqual(j.version, '9.9.9'); assert.deepStrictEqual(j.probe, { sources: 3 }); assert.ok(!('hmiScan' in j));
     const txt = fs.readFileSync(path.join(dir, 'diagnose.txt'), 'utf8');
-    assert.ok(/== 3\/4 Schnittstellen ==\nCarPlay: erreichbar/.test(txt), txt);
+    assert.ok(/== 3\/5 Schnittstellen ==\nCarPlay: erreichbar/.test(txt), txt);
     assert.ok(txt.indexOf(SECRET) < 0 && JSON.stringify(j).indexOf(SECRET) < 0);
     assert.ok(!fs.existsSync(path.join(dir, 'diagnose.json.tmp')));
     const none = await report.write(null, s);
@@ -64,7 +64,7 @@ test('diag: Seite unter der Reiterleiste, Fußzeile rechts unten', () => {
     rec.text = function (str, x, y, size, c, opts) { calls.push({ str: String(str), x, y, opts: opts || {} }); return orig(str, x, y, size, c, opts); };
     const ps = report.pages(src());
     G.frame(rec, themes.theme(), ps.map((p) => p.name), 2, []);
-    assert.strictEqual(rec.tabRects.length, 4);
+    assert.strictEqual(rec.tabRects.length, 5);
     drawDiag(rec, 1600, 520, ps[0].rows, { top: G.TOP, title: 'Diagnose · Quelle', foot: 'Afterglow 9.9.9 · Seite 1/4' });
     const title = calls.filter((c) => c.str === 'Diagnose · Quelle')[0], foot = calls.filter((c) => /Seite 1\/4/.test(c.str))[0];
     assert.strictEqual(title.y, G.TOP + 56);
