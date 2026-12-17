@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Branch `beta` im Repo `~/Projekte/BMWApps/now-playing`; keine weiteren Branches (Projektregel).
-- Version `0.10.0` (vorher `0.9.5`).
+- Version `1.0.0` (vorher `0.9.5`).
 - Einstellung: Schlüssel `view`, Standard `full`, Optionen `full` „Full screen“ und `oem` „With status bar (like BMW apps)“, Abschnitt `Display`, vor `design`.
 - Deutsch: „Ansicht“, „Vollbild“, „Mit Statusleiste (wie BMW-Apps)“.
 - Maße: `HEAD_H = 80`, `STATUS_X = 1340`, `STATUS_H = 76`, `TOUCH_X = 84` (Bildschirmpixel, 1920×720).
@@ -213,7 +213,7 @@ Expected: `3 ok, 0 failed`
 
 ```bash
 git add apps/afterglow/view.js test/view.test.js
-git commit -m "0.10.0: view.js - Inhaltsrechteck und Kopfzeile für die Ansicht mit Statusleiste
+git commit -m "1.0.0: view.js - Inhaltsrechteck und Kopfzeile für die Ansicht mit Statusleiste
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -284,14 +284,14 @@ Expected: alle ok
 
 ```bash
 git add apps/afterglow/player.js test/player.test.js
-git commit -m "0.10.0: player.js - unsichtbare Ecken abschaltbar (Option corners)
+git commit -m "1.0.0: player.js - unsichtbare Ecken abschaltbar (Option corners)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
 
-### Task 3: Einstellung „Ansicht“, deutsche Texte, Version 0.10.0
+### Task 3: Einstellung „Ansicht“, deutsche Texte, Version 1.0.0
 
 **Files:**
 - Modify: `apps/afterglow/app.json` (`version`, `settings[0]`)
@@ -316,8 +316,8 @@ test('app.json: Ansicht - Vollbild als Standard, mit Statusleiste wählbar, vor 
     assert.ok(i < spec.settings.findIndex((x) => x.key === 'design'), 'before the design');
     const lang = require(path.join(APP, 'lang.js'));
     [s.label].concat(s.options.map((o) => o[1])).forEach((w) => assert.ok(lang.DE[w], 'German for ' + w));
-    assert.strictEqual(spec.version, '0.10.0');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').indexOf('version-0.10.0-') >= 0, 'README badge');
+    assert.strictEqual(spec.version, '1.0.0');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').indexOf('version-1.0.0-') >= 0, 'README badge');
 });
 ```
 
@@ -328,7 +328,7 @@ Expected: FAIL mit `setting "view"`
 
 - [ ] **Step 3: `app.json` ändern**
 
-`"version": "0.9.5"` → `"version": "0.10.0"`.
+`"version": "0.9.5"` → `"version": "1.0.0"`.
 
 In `"settings": [` als erstes Element vor `{ "key": "design", … }` einfügen (Einrückung wie die Nachbarn):
 
@@ -364,7 +364,7 @@ In `DE` direkt nach `'Colour field with dock': 'Farbfläche mit Dock',` einfüge
 
 - [ ] **Step 5: README-Badge**
 
-`README.md` Zeile 11: `version-0.9.5-ff3d8b` → `version-0.10.0-ff3d8b`.
+`README.md` Zeile 11: `version-0.9.5-ff3d8b` → `version-1.0.0-ff3d8b`.
 
 - [ ] **Step 6: Alle Tests laufen lassen**
 
@@ -375,7 +375,7 @@ Expected: `… ok, 0 failed`
 
 ```bash
 git add apps/afterglow/app.json apps/afterglow/lang.js README.md test/manifest.test.js
-git commit -m "0.10.0: Einstellung Ansicht (Vollbild / Mit Statusleiste), Standard Vollbild
+git commit -m "1.0.0: Einstellung Ansicht (Vollbild / Mit Statusleiste), Standard Vollbild
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -605,7 +605,7 @@ Expected: `… ok, 0 failed` (die bestehenden Vollbild-Tests unverändert grün)
 
 ```bash
 git add apps/afterglow/main.js test/main.test.js
-git commit -m "0.10.0: Ansicht mit Statusleiste - Player unter der Kopfzeile, Zahnrad statt Ecken
+git commit -m "1.0.0: Ansicht mit Statusleiste - Player unter der Kopfzeile, Zahnrad statt Ecken
 
 Inhalt in 1920x640 ab y 80, Kopfzeile mit durchsichtiger Statusecke darüber. Ziele und
 Zeitleiste um 80 px versetzt. Szenen anderer Größe werden nach dem Umschalten nicht
@@ -766,7 +766,7 @@ Expected: `… ok, 0 failed` (auch der bestehende Test „Kurz erklärt: Viertel
 
 ```bash
 git add apps/afterglow/tour.js apps/afterglow/lang.js test/main.test.js
-git commit -m "0.10.0: Kurz erklärt in der Ansicht mit Statusleiste - Pfeil zum Zahnrad
+git commit -m "1.0.0: Kurz erklärt in der Ansicht mit Statusleiste - Pfeil zum Zahnrad
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -842,7 +842,7 @@ Expected: `… ok, 0 failed`
 
 ```bash
 git add test/view.test.js      # (preview/ is git-ignored: the pictures stay local)
-git commit -m "0.10.0: Vorschaubilder der Ansicht mit Statusleiste
+git commit -m "1.0.0: Vorschaubilder der Ansicht mit Statusleiste
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```

@@ -1,6 +1,6 @@
 # Afterglow: zweite Ansicht „Mit Statusleiste“ (OEM-Look)
 
-Stand 2026-12-17 · Ziel-Version 0.10.0 · Branch `beta`
+Stand 2026-12-17 · Ziel-Version 1.0.0 · Branch `beta`
 
 ## Ziel
 
