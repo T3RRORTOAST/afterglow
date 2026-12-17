@@ -1,8 +1,10 @@
 // view.test.js
 'use strict';
-const { test, assert, app, kit } = require('./h');
+const { test, assert, app, kit, writePreview } = require('./h');
 const view = app('view');
-const { Recorder } = kit('record');
+const P = app('player');
+const { Recorder, setImage, play } = kit('record');
+const { Canvas } = kit('canvas');
 
 /** a recorder that also notes each call: [name, ...args] */
 function spy(w, h) {
@@ -61,4 +63,30 @@ test('view: Ruhemodus blendet Titel und Zahnrad aus, der Streifen bleibt; nachts
     const m = spy();
     view.drawHeader(m, 1920, { mark: true });
     assert.ok(m.ops.some((o) => o[0] === 'strokeRoundRect'), 'the quick tour: a ring round the gear');
+});
+
+const solid = (w, h, rgb) => { const d = new Uint8Array(w * h * 4); for (let i = 0; i < d.length; i += 4) { d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = 255; } return d; };
+const model = { source: 'demo', iface: 'ok', hasTrack: true, title: 'Ölspur im Regen', artist: 'Ännchen & die Söhne', album: 'Grauzone', trackKey: '2', elapsedMs: 94000, totalMs: 250000, paused: false, coverId: 'c2' };
+
+test('view: Vorschauen mit Statusleiste, wach und ruhend (die Statusleiste der HMI nachgezeichnet)', () => {
+    const R = view.rect('oem', 1920, 720);
+    const A = P.layout(R.w, R.h, false, { corners: false });
+    setImage(7102, R.w, R.h, solid(R.w, R.h, [60, 20, 70])); setImage(7103, R.w, R.h, solid(R.w, R.h, [25, 8, 30]));
+    const ids = { cur: { awake: 7102, idle: 7103 }, prev: null };
+    for (const [name, idle] of [['view-oem-awake', 0], ['view-oem-idle', 1]]) {
+        const shot = new Canvas(1920, 720).clear([0, 0, 0, 255]);
+        // what the HMI shows under the see-through corner in the car (faked for the picture)
+        shot.text('12:34', 1880, 52, 32, [255, 255, 255, 255], { font: 'label', literal: true, align: 'right' });
+        shot.text('LTE   BT', 1720, 50, 24, [190, 190, 190, 255], { font: 'label', literal: true, align: 'right' });
+        const body = new Recorder(R.w, R.h);
+        P.draw(body, A, model, { idle, xfade: null, animating: false }, ids, {});
+        const bc = new Canvas(R.w, R.h); play(body.words(), bc); shot.blit(bc, R.x, R.y);
+        const head = new Recorder(1920, view.HEAD_H);
+        view.drawHeader(head, 1920, { fade: idle });
+        const hc = new Canvas(1920, view.HEAD_H); play(head.words(), hc);
+        assert.strictEqual(hc.d[(30 * 1920 + 1600) * 4 + 3], 0, 'the status corner see-through');
+        assert.strictEqual(hc.d[(30 * 1920 + 40) * 4 + 3], 255, 'the strip left of it opaque');
+        shot.blit(hc, 0, 0);
+        writePreview(name, shot);
+    }
 });
