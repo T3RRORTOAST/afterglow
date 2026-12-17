@@ -29,8 +29,13 @@ const AC = require('./ambient_color');
  *   one colour:  a real fade over 2.5 s, one write per bus (NAD 0) a step: ~6 steps over the whole cabin at once
  * "medium" and "soft" fade over 6 or 12 s, each module at the colour of the moment its write goes out.
  */
+/* The lines fade per bus at once (NAD 0), also with two colours; the zone below follows afterwards. Only a BDC that
+   refuses NAD 0 (nad0 false) makes two colours go module by module: then "fast" is the wave (0 = no fade). */
 const FADE_MS = { fast: { two: 0, one: 2500 }, medium: { two: 6000, one: 6000 }, soft: { two: 12000, one: 12000 } };
-const fadeMs = (speed, frame) => { const f = FADE_MS[speed] || FADE_MS.fast; return String(frame.upper) === String(frame.lower) ? f.one : f.two; };
+const fadeMs = (speed, frame, nad0) => {
+    const f = FADE_MS[speed] || FADE_MS.medium;
+    return String(frame.upper) === String(frame.lower) || nad0 !== false ? f.one : f.two;
+};
 const NOTHING_MS = 30000;
 
 /* VehicleCondition (as gs_ambient comfort.js): in the car 5 WOHNEN, 7 PRUEFEN, 8 FAHRBEREITSCHAFT_HERSTELLEN,
@@ -115,7 +120,7 @@ function createAmbient(o) {
         last = { upper: picked.upper, lower: picked.lower };
         on = true;
         why = picked.grey ? 'aktiv (Cover ohne Farbe: ' + ({ white: 'Weiß', keep: 'Farbe behalten' }[p.grey] || p.grey) + ')' : 'aktiv';
-        const ms = first ? 0 : fadeMs(p.speed, last);
+        const ms = first ? 0 : fadeMs(p.speed, last, o.writer.nad0Ok ? o.writer.nad0Ok() : false);
         o.writer.show(last, { ms: ms, bright: p.bright, retry: true });
         log.info('ambient: Linien ' + hexRgb(last.upper) + ', unten ' + hexRgb(last.lower) + (picked.grey ? ' (Cover ohne Farbe)' : '')
             + (first ? '' : ', Übergang ' + (ms ? ms + ' ms' : 'Welle')));

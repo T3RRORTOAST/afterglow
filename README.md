@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.9.0-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.9.1-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -346,10 +346,12 @@ open the link to the car.
   (it follows the car's own colour; KB `signals/AMBIENT_SIGNALS.md`).
 - **Black-and-white covers:** *White* (default), *Keep the last colour* or *The car's own colour* - never dark, never off.
 - **The change at a new song.** A write takes ~200 ms on the MGU and the modules do not fade by themselves; the G23 has
-  12 modules, so one round over all is ~2.4 s. *Fast*: with two colours a wave - each module once, straight to its new
-  colour, the dash from the middle out, the doors, then the footwell; with one colour a real 2.5 s fade with one write
-  per bus (NAD 0) a step. *Medium* (6 s, default) and *Gentle* (12 s) fade in steps, each module getting the colour of the moment
-  its own write goes out, so neighbouring segments never drift apart.
+  12 modules, so one round over all is ~2.4 s. The lines therefore fade a whole bus at a time (NAD 0, one write per bus a
+  step), so every line changes at the same moment: *Fast* 2.5 s, *Medium* 6 s (default), *Gentle* 12 s. With two colours
+  the zone below goes along with the lines during the fade and then gets its own colour module by module (~1.3 s;
+  idea from the car test 2026-12-17). Only if the BDC refuses NAD 0 does it all go module by module: *Fast* is then a
+  wave (each module once, dash from the middle out, doors, footwell), *Medium*/*Gentle* fade in steps with each module
+  getting the colour of the moment its write goes out. The 2-minute renewal always goes module by module.
 - **When it hands back:** setting off, the car parked or locked (`VehicleCondition`), or 30 s without any song.
 - **Only one app may drive the ambient light:** not together with `gs_ambient`'s "BDC-Licht", IterioDev's comfort tool
   or `ambient_config`.

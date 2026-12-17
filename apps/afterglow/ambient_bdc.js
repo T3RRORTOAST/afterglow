@@ -208,20 +208,27 @@ function createWriter(o) {
     }
 
     /**
-     * One colour on both zones: one write per bus (NAD 0) instead of one per module - 2 writes a step instead of 12,
-     * so a fade gets real steps. The modules count as written with it. A BDC that refuses NAD 0 is not asked again.
-     * -> how many written, or -1 when this frame is not one for NAD 0.
+     * The lines' colour on a whole bus at once (NAD 0) instead of module by module - 2 writes a step instead of 12,
+     * so a fade gets real steps and every line changes at the same moment. One colour on both zones: that is all.
+     * Two colours (wish after the car test 2026-12-17): the lines fade this way, the zone below goes along with them
+     * for that time, and once the lines stand the module round sets the zone below to its own colour (the lines
+     * count as written and are skipped). A bus without a line module is left to the module round.
+     * The modules count as written with it. A BDC that refuses NAD 0 is not asked again.
+     * -> how many written, or -1 when there is nothing for NAD 0 (the module round goes on).
      */
     async function roundAll(fr) {
-        if (!nad0 || String(fr.upper) !== String(fr.lower)) return -1;
+        if (!nad0) return -1;
+        const one = String(fr.upper) === String(fr.lower);
+        if (!one && mods.filter((m) => m.zone !== 'lower').every((m) => sent[m.bus + '.' + m.nad] === frameWrite(m, fr.upper, bright).join(','))) return -1;
         let wrote = 0;
         for (let i = 0; i < BUSES.length && !stopped; i++) {
             const bus = BUSES[i].name, on = mods.filter((m) => m.bus === bus);
-            if (!on.length) continue;
+            if (!on.length || (!one && !on.some((m) => m.zone !== 'lower'))) continue;
             const now = fade.at(clock.now());
             if (!now) break;
             const marks = on.map((m) => frameWrite(m, now.upper, bright).join(','));
-            if (on.every((m, j) => sent[m.bus + '.' + m.nad] === marks[j])) continue;
+            const lines = on.filter((m) => one || m.zone !== 'lower');
+            if (lines.every((m) => sent[m.bus + '.' + m.nad] === frameWrite(m, now.upper, bright).join(','))) continue;
             try { await write(frameAll(bus, now.upper, bright)); } catch (e) {
                 if (!/lehnt ab/.test(String(e && e.message))) throw e;
                 nad0 = false; st.nad0 = 'abgelehnt';
@@ -230,7 +237,7 @@ function createWriter(o) {
             }
             on.forEach((m, j) => { sent[m.bus + '.' + m.nad] = marks[j]; });
             wrote++;
-            if (st.nad0 !== 'genutzt') { st.nad0 = 'genutzt'; log.info('ambient: eine Farbe, NAD 0 je Bus'); }
+            if (st.nad0 !== 'genutzt') { st.nad0 = 'genutzt'; log.info('ambient: Linienfarbe per NAD 0 je Bus'); }
         }
         return wrote;
     }
@@ -243,7 +250,8 @@ function createWriter(o) {
         const fr0 = fade.at(t0);
         if (fr0 && !renewing) {
             const n = await roundAll(fr0);
-            if (n >= 0) { if (n) { st.rounds++; st.lastRoundMs = clock.now() - t0; trace('round', { how: 'nad0', writes: n, took: st.lastRoundMs, fading: fade.busy(clock.now()) }); } return n > 0; }
+            if (n > 0) { st.rounds++; st.lastRoundMs = clock.now() - t0; trace('round', { how: 'nad0', writes: n, took: st.lastRoundMs, fading: fade.busy(clock.now()) }); return true; }
+            if (n === 0 && String(fr0.upper) === String(fr0.lower)) return false;
         }
         for (let i = 0; i < mods.length && !stopped; i++) {
             const m = mods[i], key = m.bus + '.' + m.nad;
@@ -333,6 +341,7 @@ function createWriter(o) {
             return next(0);
         },
         stop() { const p = this.release(); stopped = true; poke(); return p; },
+        nad0Ok: () => nad0,
         stats: () => Object.assign({}, st, { busy: diag && diag.busy || 0, fading: fade.busy(clock.now()), target: fade.target(), bright: bright, handedBack: handedBack,
             modules: mods ? mods.map((m) => ({ name: m.name, zone: m.zone })) : [] }),
         setDiag(d) { diag = d; },
