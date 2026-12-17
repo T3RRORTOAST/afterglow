@@ -3,7 +3,8 @@
 <img src="docs/media/banner.jpg" width="100%" alt="Afterglow – Your music, in colour.">
 
 A calm full-screen *Now Playing* for BMW iDrive 7. The colours of the album cover drift as a soft glow across the
-whole display – and flow into the next song's colours when the track changes.
+whole display – and flow into the next song's colours when the track changes. **New:** if you like, the car's own
+ambient lighting takes on the cover's colours too.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
@@ -22,6 +23,9 @@ drawing code · the songs and covers are made up</sub>
 
 - 🌈 **A glow made from your cover.** Soft clouds in the album's colours drift slowly behind the cover and across the
   screen. *Calm* or *Lively* – or off, if you just want the cover.
+- 💡 **New: the whole cabin in the cover's colours.** Switch it on and the car's ambient lighting – dash lines, door
+  lines, footwells – glows in the colours of the song you are hearing and fades along with every track change.
+  [More below](#-the-cabin-joins-in).
 - 🎵 **Every song brings its own light.** When the track changes, the cover cross-fades and every cloud flows from the
   old colour to the new one. Nothing jumps, nothing flashes.
 - 🌙 **Made for night drives.** After a few seconds without input everything but the cover fades away and the screen
@@ -39,6 +43,23 @@ The glow takes its colours from the cover itself, so every album fills the car w
 |:---:|:---:|:---:|
 | ![Pink glow from a synthwave cover](docs/media/world-pink.jpg) | ![Blue glow from an ocean cover](docs/media/world-blue.jpg) | ![Orange glow from a fire cover](docs/media/world-orange.jpg) |
 | **Neon** – violet and pink | **Blue hour** – navy and cyan | **Ember** – red and gold |
+
+## 💡 The cabin joins in
+
+The big one in 0.9: Afterglow can light the **car's own ambient lighting** in the cover's colours. Not just the screen –
+the dash lines, the door lines and the footwells take on the album's colour and glide to the next one when the song
+changes.
+
+- **One switch:** *Settings › Ambient light › Cover colours on the ambient light*. It is off by default; switched on, it
+  starts with *one colour everywhere* and a *medium* (6 s) fade – the calmest look in the car.
+- **Always a light colour:** LEDs cannot show dark tones, so navy becomes blue and brown becomes orange. Black-and-white
+  covers turn the cabin white.
+- **One colour or two zones:** lines and footwells in one colour, or the lines in the main colour and below in the
+  second – like BMW's own colour pairs.
+- **Nothing coded, nothing kept:** the colour is lent to the car for a few minutes at a time. Switch it off, park, or
+  stop the music, and BMW's own colour comes back.
+- **Checked in a G23** (M440i, 12 light modules). It needs a body controller that answers as `BDC_G05` – other cars may
+  differ. All details: [Ambient light by the cover](#ambient-light-by-the-cover).
 
 ## 🎬 Cinema
 
@@ -319,11 +340,15 @@ HMI's settings list, without a title of its own (`"settingsTitle": ""`).
   the JavaScript heap stayed at ~22 MB, the rest were pictures). Still ~1 stutter a second of 85–140 ms: the home-screen
   tile, drawn and sent as a PNG every second even behind the full screen. A song change stopped the page for ~1 s (the
   four pictures built in one go). 0.6.0 addresses all three (see Glow); not yet checked in the car.
+  **0.9 in the car (2026-12-17):** ambient light by the cover on all 12 modules, ~190 ms a write, one colour everywhere
+  in one write per bus (NAD 0), handing back on switch-off; the car's grey stand-in cover is dropped at song changes.
 - A tile placed on the home screen with an older version may stay as an empty tile after the update to 0.6.0; it can
   be removed in the HMI's home-screen editing.
 - Seeking right to the start goes to 0:01: in the G23 `setTime(0)` was not taken, every other time was.
 
-## Ambient light by the cover (beta, off by default)
+## Ambient light by the cover
+
+New in 0.9, off by default.
 
 Setting **Ambient light › Cover colours on the ambient light**. On, the song's cover colours go onto the car's own
 ambient lighting and change with the song - also while another screen shows. Off (the default), the app does not even
