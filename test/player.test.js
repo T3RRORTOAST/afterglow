@@ -328,3 +328,11 @@ test('Anzeigen: Titel, Interpret, Album, Zeitleiste, Knöpfe einzeln aus; keine 
         assert.deepStrictEqual(texts(none), [], d + ': no text');
     }
 });
+test('layout: ohne Ecken (Ansicht mit Statusleiste) keine unsichtbaren Ziele', () => {
+    const A = P.layout(1920, 640, false, { corners: false });
+    assert.strictEqual(A.corners, false);
+    assert.strictEqual(P.layout(1920, 720, false).corners, true, 'the default: with corners');
+    const rec = new Recorder(1920, 640);
+    P.draw(rec, A, model, { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, {});
+    assert.deepStrictEqual(rec.targets.map((t) => t.key).sort(), ['next', 'play', 'prev']);
+});

@@ -5,9 +5,10 @@
  * darkens and the progress shrinks to a hairline at the bottom edge.
  *
  *   layout(w, h, idle, opts) -> L  scene layout (read by cover.js) + the overlay's own measures;
- *                                  opts = { design, side, ink, show }: side 'left' mirrors Klassik; ink 'dark': the
- *                                  overlay black on a lightened scene (not in Nacht); show: what the overlay draws
- *                                  ({ title, artist, album, time, buttons }, each on unless false)
+ *                                  opts = { design, side, ink, show, corners }: side 'left' mirrors Klassik; ink 'dark':
+ *                                  the overlay black on a lightened scene (not in Nacht); show: what the overlay draws
+ *                                  ({ title, artist, album, time, buttons }, each on unless false); corners false: no
+ *                                  invisible corners (view.js)
  *   Player                         pure state: idle value and cover cross-fade; the clock is passed in
  *   draw(rec, L, model, st, ids, actions, hl)
  *                                  pre-composed scenes (image ids) + the live overlay into a Recorder;
@@ -49,6 +50,9 @@ function layout(w, h, idle, opts) {
         // invisible corners (no icon on the page): top right the diagnosis, top left the settings. The HMI's header
         // strip (~100 px, its home button in the very corner) lies over their top: 0.6.9 makes them reach further
         // down and in (180 x 240 instead of 140 x 200), so a finger finds them under it (the quick tour marks them)
+        // the invisible corners (settings, diagnosis): off in the view with the status bar (view.js), whose header has
+        // a gear and whose top right corner is the HMI's
+        corners: o.corners !== false,
         diag: { x: w - 240 * k, y: 0, w: 240 * k, h: 180 * k },
         gear: { x: 0, y: 0, w: 240 * k, h: 180 * k },
         hair: { y: h - 3 * k, h: 3 * k },
@@ -216,8 +220,10 @@ function draw(rec, L, model, st, ids, actions, hl) {
         rec.target(B.play - r, B.y - r, 2 * r, 2 * r, press('play'), 'play', r);
         rec.target(B.next - r, B.y - r, 2 * r, 2 * r, press('next'), 'next', r);
     }
-    rec.target(L.diag.x, L.diag.y, L.diag.w, L.diag.h, press('diag'), 'diag');
-    rec.target(L.gear.x, L.gear.y, L.gear.w, L.gear.h, press('settings'), 'settings');
+    if (L.corners !== false) {
+        rec.target(L.diag.x, L.diag.y, L.diag.w, L.diag.h, press('diag'), 'diag');
+        rec.target(L.gear.x, L.gear.y, L.gear.w, L.gear.h, press('settings'), 'settings');
+    }
 }
 
 /**
