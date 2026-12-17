@@ -272,8 +272,9 @@ test('media: dasselbe Bild für ein neues Lied behält seine id (G23: Cover-Date
 
 /* ---------- the car's stand-in cover (11800-byte JPEG, car test 2026-12-17) ---------- */
 const standIn = () => { const b = Buffer.alloc(11800, 0x41); b[0] = 0xFF; b[1] = 0xD8; return b; };
+const SUMS = [app('media').sha1(standIn())];
 test('media: Platzhalter-Cover des Autos wird nie gezeigt - altes Cover bleibt, bis das neue da ist (MediaPlayer)', () => {
-    const c = clock(), md = new Media({ now: c.now });
+    const c = clock(), md = new Media({ now: c.now, standInSums: SUMS });
     const covers = [];
     md.on('cover', (x) => covers.push(x.id));
     const A = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]), B = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 3, 4]);
@@ -297,7 +298,7 @@ test('media: Platzhalter-Cover des Autos wird nie gezeigt - altes Cover bleibt, 
 });
 
 test('media: Platzhalter-Cover auch über HmiMediaState verworfen', () => {
-    const c = clock(), md = new Media({ now: c.now });
+    const c = clock(), md = new Media({ now: c.now, standInSums: SUMS });
     md.onMeta(meta('T', 'A', 1));
     md.onCover({ totalSize: 3, offset: 0, coverArt: [1, 2, 3], coverArtId: 5, trackId: 1, sink: 0 });
     const a = md.state().coverId;
@@ -317,9 +318,12 @@ test('media: Platzhalter-Cover auch über HmiMediaState verworfen', () => {
 
 test('media: nur genau das Platzhalter-Cover wird erkannt', () => {
     const { isStandIn } = app('media');
-    assert.ok(isStandIn(standIn()));
-    const other = standIn().slice(0, 11799);
-    assert.ok(!isStandIn(other), 'another size');
+    assert.ok(isStandIn(standIn(), SUMS));
+    assert.ok(!isStandIn(standIn().slice(0, 11799), SUMS), 'another size');
     const png = standIn(); png[0] = 0x89;
-    assert.ok(!isStandIn(png), 'not a JPEG');
+    assert.ok(!isStandIn(png, SUMS), 'not a JPEG');
+    const near = standIn(); near[500] = 0x42;
+    assert.ok(!isStandIn(near, SUMS), 'same size, other bytes: a real cover');
+    assert.ok(!isStandIn(standIn()), 'only the pinned checksum of the car counts');
+    assert.deepStrictEqual(app('media').STAND_IN_SHA1, ['e93b171d8c10e5a3e4b38e3f9e925f367af257d9']);
 });

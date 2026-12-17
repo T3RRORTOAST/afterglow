@@ -39,8 +39,14 @@ const SEEK_HOLD_MS = 2500;      // a seek: its position, until the source sends 
    2026-12-06 to 2026-12-17, also before the song change is reported). It is never shown, on the page or on the ambient
    light: the old cover stays until the new one is there. */
 const STAND_IN_BYTES = 11800;
+const STAND_IN_SHA1 = ['e93b171d8c10e5a3e4b38e3f9e925f367af257d9'];   // pinned from the car's log, 2026-12-17
 const STAND_IN_CARRY_MS = 3000;  // a stand-in this shortly before a song change belongs to the new song
-function isStandIn(b) { return !!b && b.length === STAND_IN_BYTES && b[0] === 0xFF && b[1] === 0xD8; }
+/** exactly the car's stand-in: its size, then its checksum (sums: for tests) */
+function isStandIn(b, sums) {
+    if (!b || b.length !== STAND_IN_BYTES || b[0] !== 0xFF || b[1] !== 0xD8) return false;
+    try { return (sums || STAND_IN_SHA1).indexOf(sha1(b)) >= 0; } catch (e) { return false; }
+}
+function sha1(b) { return require('crypto').createHash('sha1').update(Buffer.isBuffer(b) ? b : Buffer.from(b)).digest('hex'); }
 
 const NOOP_LOG = { info() {}, warn() {}, error() {} };
 
@@ -68,6 +74,7 @@ class Media extends EventEmitter {
         super();
         const o = opts || {};
         this.now = typeof o.now === 'function' ? o.now : Date.now;
+        this.standInSums = o.standInSums || null;      // (tests: their own stand-in picture)
         const l = o.log || NOOP_LOG;
         this.log = {
             info: typeof l.info === 'function' ? l.info.bind(l) : NOOP_LOG.info,
@@ -191,7 +198,7 @@ class Media extends EventEmitter {
         this.standInAt = t;
         if (this.counts.standIn === 1) {
             let sum = '';
-            try { sum = ', sha1 ' + require('crypto').createHash('sha1').update(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes)).digest('hex'); } catch (e) {}
+            try { sum = ', sha1 ' + sha1(bytes); } catch (e) {}
             this.log.info('media: stand-in cover of the car (' + bytes.length + ' B' + sum + ', ' + via + ') - dropped, the old cover stays');
         }
     }
@@ -230,7 +237,7 @@ class Media extends EventEmitter {
             return;
         }
         const trackId = v.trackId === undefined ? null : v.trackId;
-        if (isStandIn(r.bytes)) {
+        if (isStandIn(r.bytes, this.standInSums)) {
             this._standIn(t, r.bytes, 'HmiMediaState');
             if (this.hasTrack && (trackId === null || sameId(trackId, this.trackId))) this.standInTrack = this.trackKey;
             this._changed();
@@ -271,7 +278,7 @@ class Media extends EventEmitter {
     onPlayerCover(c) {
         if (!c || !c.bytes || !c.bytes.length) return;
         if (c.bytes.length > MAX_COVER_BYTES) { this.counts.tooBig++; return; }
-        if (isStandIn(c.bytes)) {
+        if (isStandIn(c.bytes, this.standInSums)) {
             this._standIn(this.now(), c.bytes, 'MediaPlayer');
             if (this.mpv && this.mpv.tkey === c.tkey) this.mpv.standIn = true;
             this._changed();
@@ -429,4 +436,4 @@ class Media extends EventEmitter {
     }
 }
 
-module.exports = { isStandIn, STAND_IN_BYTES, Media, IFACE, INSTANCE, overlap };
+module.exports = { isStandIn, sha1, STAND_IN_BYTES, STAND_IN_SHA1, Media, IFACE, INSTANCE, overlap };

@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.9.3-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.9.4-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -345,7 +345,7 @@ open the link to the car.
   when the cover has only one hue); or *Lines in the cover colour, footwell white*. The roof light cannot be reached this way
   (it follows the car's own colour; KB `signals/AMBIENT_SIGNALS.md`).
 - **Black-and-white covers:** *White* (default), *Keep the last colour* or *The car's own colour* - never dark, never off.
-- **The car's stand-in cover** (an 11800-byte JPEG: a grey square with a picture sign, written into the cover file for
+- **The car's stand-in cover** (an 11800-byte JPEG, recognised by its sha1: a grey square with a picture sign, written into the cover file for
   1-3 s at a song change until the new cover has come) is dropped where covers come in (`media.js`): the page and the
   light keep the old cover until the new one is there (car test 2026-12-17).
 - **The change at a new song.** A write takes ~200 ms on the MGU and the modules do not fade by themselves; the G23 has
