@@ -87,7 +87,7 @@ test('view: Vorschauen mit Statusleiste, wach, ruhend und nachts (die Statusleis
     setImage(7902, R.w, R.h, scene(R.w, R.h, [60, 20, 70], A.cover, 90));
     setImage(7903, R.w, R.h, scene(R.w, R.h, [25, 8, 30], AI.cover, 50));
     // night: the scene's bright tones bent down (night.js), as cover.js does on the finished scene
-    const ns = { w: R.w, h: R.h, data: scene(R.w, R.h, [150, 120, 170], AN.cover, 80) };
+    const ns = { w: R.w, h: R.h, data: scene(R.w, R.h, [60, 20, 70], AN.cover, 90) };
     night.rows(ns, night.LEVELS.strong);
     setImage(7908, R.w, R.h, ns.data);
     // (no glow picture: the clouds are shaded triangles and the see-through front a blended image; the software
