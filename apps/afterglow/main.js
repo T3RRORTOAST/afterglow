@@ -35,6 +35,7 @@ const report = require('./report');
 const { Probe } = require('./probe');
 const { listSheet } = require('./kit/sheet');
 const glow = require('./glow');
+const view = require('./view');
 const { ease } = require('./fmt');
 const { Hitch, watchGc } = require('./hitch');
 const lang = require('./lang');
@@ -290,6 +291,8 @@ mgu.run({
         const buttonsShown = () => settings.get('showButtons') !== false;
         const layoutOpts = (e) => ({ design: settings.get('design') || 'klassik', side: settings.get('side') === 'left' ? 'left' : 'right',
             ink: inkFor(e === undefined ? heldEntry : e), show: showOpts(), night: nightLevel() });
+        // the view (setting "view", view.js): the full screen (the default) or the page below a header with the HMI's status bar
+        const viewMode = () => view.mode(settings.get('view'));
         const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
         let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
         /*
@@ -572,7 +575,8 @@ mgu.run({
         setInterval(sync, 200);
         if (ui.onFocus) ui.onFocus(() => sync());
 
-        let sr = null, shownKey = null, sceneBusy = false;
+        // hr: the header (view "oem"); shownWH: the size the shown scenes were built for (another one: not drawn)
+        let sr = null, hr = null, shownKey = null, shownWH = null, sceneBusy = false;
         let cur = 0, prevHeld = false;                   // PAIRS[cur]: the shown cover's ids; the other set: the previous one (while held)
         /*
          * The moving glow (setting "glow": off / calm / lively; glow.js): only on the renderer's full screen in its own
@@ -624,12 +628,13 @@ mgu.run({
          * let go, the song goes there (the demo, or setTime on a MediaPlayer source; HmiMediaState alone: not). A finger on
          * an idle page only wakes it (the kit's tap does that), so the bar is not taken then.
          */
-        let scrub = null, lastPl = null, lastModel = null;     // scrub: { ms } while dragged
+        let scrub = null, lastPl = null, lastRect = null, lastModel = null;     // scrub: { ms } while dragged; lastRect: the page's (view.rect)
         function barMs(x, y, down) {
             const pl = lastPl, m = lastModel;
             if (!pl || !m || !m.hasTrack || !(m.totalMs > 0)) return null;
-            const s = pl.scale || 1, sx = x * s + (pl.ox || 0), sy = y * s + (pl.oy || 0);
-            const L = P.layout(pl.w, pl.h, false, layoutOpts());
+            const R = lastRect || { x: 0, y: 0, w: pl.w, h: pl.h };
+            const s = pl.scale || 1, sx = x * s + (pl.ox || 0) - R.x, sy = y * s + (pl.oy || 0) - R.y;
+            const L = P.layout(R.w, R.h, false, layoutOpts());
             const f = down ? P.barHit(L, sx, sy) : P.barFrac(L, sx, sy);
             return f === null ? null : Math.round(f * m.totalMs);
         }
@@ -706,6 +711,7 @@ mgu.run({
                 slots.set(P0.fi, key + '|front-idle', fi);
                 slots.set(P0.ca, key + '|core', fa && fa.core);
                 slots.set(P0.ci, key + '|core-idle', fi && fi.core);
+                shownWH = LA.w + 'x' + LA.h;
                 prevHeld = shownKey && !sameCover ? true : prevHeld;
                 if (e && palId !== e.id) { if (!e.pal) e.pal = glow.palette(e.sharp); pal = e.pal; palId = e.id; }
                 if (!e) { pal = null; palId = null; }
@@ -726,12 +732,14 @@ mgu.run({
             if (touring !== tourShown) { tourShown = touring; if (touring) log.info('tour: shown'); }
             player.setIdleEnabled(full && idleWanted() && !diagOn && !settingsOpen && !touring, now);
             player.idleMs = idleAfterMs();
-            const w = full ? pl.w : W, h = full ? pl.h : H;
-            if (diagOn) { meter.active(false); return renderDiag(cv, pl, w, h, now); }
-            const lo = layoutOpts(), LA = P.layout(w, h, false, lo), LI = P.layout(w, h, true, lo);
+            // the page's rect on the screen: all of it, or below the header (view.js); the diagnosis always all of it
+            const VR = full ? view.rect(viewMode(), pl.w, pl.h) : { x: 0, y: 0, w: W, h: H };
+            if (diagOn) { meter.active(false); return renderDiag(cv, pl, full ? pl.w : W, full ? pl.h : H, now); }
+            const w = VR.w, h = VR.h;
+            const lo = Object.assign(layoutOpts(), { corners: VR.y === 0 }), LA = P.layout(w, h, false, lo), LI = P.layout(w, h, true, lo);
             let m = media.state();
             if (demo && demo.paused() && m.hasTrack && !m.paused) m = Object.assign({}, m, { paused: true });   // at once, not after media's 2 s
-            lastPl = isFull ? pl : null; lastModel = m;
+            lastPl = isFull ? pl : null; lastRect = VR; lastModel = m;
             if (scrub && m.hasTrack) m = Object.assign({}, m, { elapsedMs: scrub.ms });
             const glowOn = !!(full && glowSetting() && glowCan());
             glowFps(glowOn);
@@ -743,11 +751,14 @@ mgu.run({
             if (prevHeld && !st.xfade && !sceneBusy) { prevHeld = false; [V.awake, V.idle, V.fa, V.fi, V.ca, V.ci].forEach((id) => slots.drop(id)); }
             const lit = !!(flash && now - flash.at < FLASH_MS);
             const hl = { focus: ringOn && grabbing && buttonsShown() ? BUTTONS[focusI] : null, pressed: lit ? flash.key : null, scrub: !!scrub };
+            // scenes built for another size (the view just changed) are not stretched over this one: the empty scene
+            // until the new ones are there (cf. 0.7.4)
+            const fit = shownWH === w + 'x' + h;
             const ids = {
-                cur: { awake: slots.has(C.awake) ? C.awake : 0, idle: slots.has(C.idle) ? C.idle : 0 },
-                prev: st.xfade ? { awake: slots.has(V.awake) ? V.awake : 0, idle: slots.has(V.idle) ? V.idle : 0 } : null,
+                cur: { awake: fit && slots.has(C.awake) ? C.awake : 0, idle: fit && slots.has(C.idle) ? C.idle : 0 },
+                prev: st.xfade && fit ? { awake: slots.has(V.awake) ? V.awake : 0, idle: slots.has(V.idle) ? V.idle : 0 } : null,
             };
-            if (glowOn && pal && shownKey && shownKey.slice(-5) === '|glow') {
+            if (fit && glowOn && pal && shownKey && shownKey.slice(-5) === '|glow') {
                 const at = (id) => { const f = slots.get(id); return f ? { id, x: f.x, y: f.y, w: f.w, h: f.h } : null; };
                 const fr = (id, coreId) => { const f = at(id); if (f) f.core = at(coreId); return f; };
                 ids.fronts = {
@@ -761,21 +772,34 @@ mgu.run({
             } else palShown = null;
             const model = st.animating || lit || scrub ? m : stepped(m);
             if (full) {
+                // the header (view "oem"): drawn first, the quick tour points at its gear
+                let G = null;
+                if (VR.y > 0) {
+                    if (!hr || hr.w !== pl.w) hr = new Recorder(pl.w, view.HEAD_H);
+                    hr.reset();
+                    G = view.drawHeader(hr, pl.w, { fade: st.idle, ink: LA.night ? LA.night.text : 1, mark: tourShown });
+                }
                 if (!sr || sr.w !== w || sr.h !== h) sr = new Recorder(w, h);
                 sr.reset();
                 P.draw(sr, tourShown ? Object.assign({}, LA, { show: tour.UNDER }) : LA, model, st, ids, actions, hl);
                 if (tourShown) {
                     // the quick tour over the page: its marks and "Got it" are the only targets (a tap elsewhere: ctx.onTap)
                     sr.targets.length = 0;
-                    const T = tour.draw(sr, LA, { col: HMI_COL_PX });
-                    sr.target(T.gear.x, T.gear.y, T.gear.w, T.gear.h, () => closeTour('settings'), 'tour_settings');
-                    sr.target(T.diag.x, T.diag.y, T.diag.w, T.diag.h, () => closeTour('diag'), 'tour_diag');
+                    const T = tour.draw(sr, LA, { col: HMI_COL_PX, view: G ? 'oem' : 'full', gearX: G ? G.gear.x + G.gear.w / 2 : 0 });
+                    if (T.gear) sr.target(T.gear.x, T.gear.y, T.gear.w, T.gear.h, () => closeTour('settings'), 'tour_settings');
+                    if (T.diag) sr.target(T.diag.x, T.diag.y, T.diag.w, T.diag.h, () => closeTour('diag'), 'tour_diag');
                     sr.target(T.ok.x, T.ok.y, T.ok.w, T.ok.h, () => closeTour(), 'tour_ok');
                 }
-                cv.xf(1, 0, 0).append(sr).xf();
-                // the buttons as the page's targets, in the page's logical px (the kit hands taps on them to actions.press)
+                cv.xf(1, VR.x, VR.y).append(sr).xf();
+                if (G) cv.xf(1, 0, 0).append(hr).xf();
+                // the targets in the page's logical px (the kit hands taps on them to actions.press); the page's own moved by VR
                 const s = pl.scale || 1, ox = pl.ox || 0, oy = pl.oy || 0;
-                sr.targets.forEach((t) => cv.target((t.x - ox) / s, (t.y - oy) / s, t.w / s, t.h / s, t.run, t.key, t.r != null ? t.r / s : undefined));
+                const put = (x, y, t) => cv.target((x - ox) / s, (y - oy) / s, t.w / s, t.h / s, t.run, t.key, t.r != null ? t.r / s : undefined);
+                sr.targets.forEach((t) => put(t.x + VR.x, t.y + VR.y, t));
+                if (G) {
+                    const run = tourShown ? () => closeTour('settings') : () => actions.press('settings');
+                    put(G.gear.x, G.gear.y, { w: G.gear.w, h: G.gear.h, run, key: tourShown ? 'tour_settings' : 'settings' });
+                }
             } else {
                 P.draw(cv, LA, model, st, ids, actions, hl);
             }

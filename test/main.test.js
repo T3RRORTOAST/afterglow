@@ -31,6 +31,7 @@ const DEMO_WORDS = /Nachtfahrt|Glasbl|Ölspur|Ännchen|Midnight Ferry|Harbor|Lic
 function fakeCtx(opts) {
     const o = Object.assign({ full: true, demo: 'on', idle: true }, opts || {});
     const st = { images: [], logs: [], opened: [], closed: [], grabs: [], loops: {}, ccuFn: null, ccuOpts: null, tapFn: null, clicks: {} };
+    st.o = o;                                           // (a test may change a setting: settings.get reads it live)
     const log = {
         info: (s) => st.logs.push(String(s)), warn: (s) => st.logs.push(String(s)),
         error: (a, b) => st.logs.push(String(a) + ' ' + String(b && b.stack || b || '')),
@@ -42,7 +43,7 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour, nightMode: o.nightMode, nightStrength: o.nightStrength, ambient: o.ambient, ambientZones: o.ambientZones })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour, nightMode: o.nightMode, nightStrength: o.nightStrength, ambient: o.ambient, ambientZones: o.ambientZones, view: o.view })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
         display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
@@ -932,4 +933,53 @@ test('main: Ambientelicht nach Cover - aus: kein BDC; an mit Demo: nur der simul
     assert.ok(line, 'colours picked: ' + st.logs.filter((l) => /ambient/.test(l)).join(' | '));
     const hexes = line.match(/#[0-9A-F]{6}/g).map((h) => [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16)));
     hexes.forEach((c) => assert.strictEqual(Math.max.apply(null, c), 254, 'bright: ' + line));
+}));
+
+test('main: Ansicht mit Statusleiste - Inhalt unter der Kopfzeile, Zahnrad statt Ecken, Zeitleiste 80 px tiefer', () => withTimers(async () => {
+    const st = fakeCtx({ full: true, view: 'oem' });
+    const sheets = [];
+    st.ctx.sheet = (sh) => { sheets.push(sh); return true; };
+    await impl.start(st.ctx);
+    await wait(1600);                                   // demo covers arrive, decode, scenes build
+    for (let i = 0; i < 6; i++) { await st.loops.PLAYER(); await wait(60); }
+    const scene = [7102, 7104].map((id) => imageById.get(id)).find((im) => im && im.data);
+    assert.ok(scene && scene.w === 1920 && scene.h === 640, 'scenes for the content below the header');
+    let cv = await frame(st);
+    assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['next', 'play', 'prev', 'settings'], 'no invisible corners');
+    assert.ok(cv.said.indexOf('Afterglow') >= 0, 'the header');
+    const L = require(path.join(APP, 'player.js')).layout(1920, 640, false);
+    const nx = target(cv, 'next');
+    assert.ok(Math.abs(nx.x - (L.buttons.next - L.buttons.r)) < 0.01, JSON.stringify(nx));
+    assert.ok(Math.abs(nx.y + nx.h / 2 - (L.buttons.y + 80)) < 0.01, 'the buttons 80 px down');
+    const gear = target(cv, 'settings');
+    assert.ok(gear.x >= 84 && gear.y + gear.h <= 80, 'the gear in the header: ' + JSON.stringify(gear));
+    // the time bar: where it is drawn now (80 px down), not where it was
+    const bx = L.bar.x + 0.5 * L.bar.w, by = L.bar.y + L.bar.h / 2;
+    assert.strictEqual(st.touchFn(1, bx, by), false, 'the old place: nothing');
+    assert.strictEqual(st.touchFn(1, bx, by + 80), true);
+    assert.strictEqual(st.touchFn(3, bx, by + 80), true);
+    assert.deepStrictEqual(controls(st), ['control: seek (demo)']);
+    // the gear opens the settings
+    cv = await frame(st);
+    target(cv, 'settings').run();
+    assert.strictEqual(sheets.length, 1);
+    assert.ok(!st.logs.some((l) => /Error/.test(l)), st.logs.filter((l) => /Error/.test(l)).join('\n'));
+}));
+
+test('main: Ansicht umschalten - Szenen neu in der neuen Größe, keine alte gestreckt', () => withTimers(async () => {
+    const st = fakeCtx({ full: true });
+    await impl.start(st.ctx);
+    await wait(1600);
+    for (let i = 0; i < 6; i++) { await st.loops.PLAYER(); await wait(60); }
+    const shownH = (cv) => Array.from(cv.images).map((id) => imageById.get(id)).filter((im) => im && im.w === 1920).map((im) => im.h);
+    let cv = await frame(st);
+    assert.ok(shownH(cv).indexOf(720) >= 0, 'full screen: the 720 px scenes');
+    st.o.view = 'oem';
+    cv = await frame(st);
+    assert.ok(shownH(cv).indexOf(720) < 0, 'right after the switch no 720 px scene stretched over 640 px');
+    await wait(1600);
+    for (let i = 0; i < 6; i++) { await st.loops.PLAYER(); await wait(60); }
+    cv = await frame(st);
+    assert.ok(shownH(cv).indexOf(640) >= 0, 'then the 640 px scenes');
+    assert.ok(target(cv, 'settings') && !target(cv, 'diag'));
 }));
