@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.9.4-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.9.5-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -195,9 +195,6 @@ It is applied once, when a cover's pictures are built (`cover.js`), so it costs 
 the car's own day/night verdict (SOME/IP `Vehicle.statusDayNightChangeOver`, read only: the same switch that turns the
 HMI dark); the diagnosis (Quelle › Tag/Nacht) shows what the car reports. Without the signal the page stays as by day.
 
-**Temporary, for the car test:** "Test: simulate night" in the settings counts as night by day. It goes again before
-this reaches main.
-
 ## Language
 
 - **Automatic** (the default): the app reads the car's display language over SOME/IP
@@ -243,7 +240,6 @@ that page straight away. Only on the renderer's full screen. "Show quick tour ag
 | | In the Night design | **Faint halo round the cover** / Full glow / Off (only in Night, with the glow on) |
 | Night | Dim bright colours at night | **Automatic (when the car switches to night)** / Off |
 | | Strength | **Gentle** / Strong (only with Automatic) |
-| | Test: simulate night | **off** / on: night by day, to try it (temporary, out before main) |
 | Idle mode | Cover only when unused | **on** / off: the controls always stay visible |
 | | After | 5 / **8** / 15 / 30 / 60 s (only with idle mode on) |
 | General | Language | **Automatic (as the car)** / Deutsch / English |

@@ -272,11 +272,10 @@ mgu.run({
          */
         /*
          * The night mode (night.js): at night bright tones darker, the dark ones as they are. "auto" (default) follows the
-         * car's own day/night verdict (SOME/IP, carNight: null while not known = day). TEMPORARY: "nightTest" (Simulate
-         * night) for the car test by day - out again before main.
+         * car's own day/night verdict (SOME/IP, carNight: null while not known = day).
          */
         let carNight = null, carNightAt = 0;
-        const nightNow = () => carNight === true || settings.get('nightTest') === true;
+        const nightNow = () => carNight === true;
         const nightLevel = () => night.level(settings.get('nightMode'), settings.get('nightStrength'), nightNow());
         const inkFor = (e) => {
             const v = settings.get('ink') || 'auto';     // (the default: by the cover)
@@ -821,7 +820,6 @@ mgu.run({
         const info = { version: spec.version || '?', startedAt, renderer, hitch: () => meter.rows(),
             night: () => 'Auto ' + (carNight === true ? 'Nacht' : carNight === false ? 'Tag' : 'kein Signal')
                 + (carNightAt ? ' (' + Math.round((Date.now() - carNightAt) / 1000) + ' s her)' : '')
-                + (settings.get('nightTest') === true ? ', Test: Nacht simuliert' : '')
                 + ', Nachtmodus ' + (nightLevel() ? ({ soft: 'sanft', strong: 'stark' })[nightLevel()] + ' an' : (settings.get('nightMode') === 'off' ? 'aus' : 'bereit')),
             mode: () => (full ? 'GPU-Vollbild' + (idleWanted() ? ', Ruhemodus nach ' + idleAfterMs() / 1000 + ' s' : ', Ruhemodus aus')
                 + ', Design ' + P.NAMES[Math.max(0, P.DESIGNS.indexOf(layoutOpts().design))] + (layoutOpts().side === 'left' ? ', Knöpfe links' : '')

@@ -70,7 +70,6 @@ const DE = {
     'Strength': 'Stärke',
     'Gentle': 'Sanft',
     'Strong': 'Stark',
-    'Test: simulate night': 'Test: Nacht simulieren',      // TEMPORARY (night.js): out before main
     'Cover only when unused': 'Nur Cover, wenn unbenutzt',
     'After': 'Nach',
     'Elements': 'Elemente',

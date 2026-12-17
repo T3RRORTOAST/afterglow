@@ -42,7 +42,7 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour, nightMode: o.nightMode, nightStrength: o.nightStrength, nightTest: o.nightTest, ambient: o.ambient, ambientZones: o.ambientZones })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour, nightMode: o.nightMode, nightStrength: o.nightStrength, ambient: o.ambient, ambientZones: o.ambientZones })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
         display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
@@ -677,7 +677,7 @@ test('main: Glow auf dem nativen Renderer - Wolken und Cover-Fronten im Bild, Bi
     assert.strictEqual(Array.from(cv.words()).indexOf(OP.TRIS), -1);
 }));
 
-test('main: Nacht simulieren - die Szenen ohne grelle Töne, aus: wie bisher', () => withTimers(async () => {
+test('main: Nacht vom Auto (Tag/Nacht-Signal) - die Szenen ohne grelle Töne, aus: wie bisher', () => withTimers(async () => {
     const N = require(path.join(APP, 'night.js'));
     const maxB = (id) => {
         const d = imageById.get(id).data;
@@ -689,18 +689,21 @@ test('main: Nacht simulieren - die Szenen ohne grelle Töne, aus: wie bisher', (
         return m;
     };
     const run = async (o) => {
-        const st = fakeCtx(Object.assign({ full: true, glow: 'off', gpu: { native: true, pixmaps: true, fps: () => {} } }, o));
+        const car = carSignals();
+        const st = fakeCtx(Object.assign({ full: true, glow: 'off', gpu: { native: true, pixmaps: true, fps: () => {} }, signals: car.signals }, o));
         await impl.start(st.ctx);
+        await wait(50);
+        if (o.night) car.h['Vehicle/1'].statusDayNightChangeOver({ dayNightChangeOver: 'NACHT' });
         let cv = null;
         for (let i = 0; i < 10; i++) { await wait(120); cv = await frame(st); }
         const has = (id) => Array.from(cv.words()).indexOf(id) >= 0;
         return maxB(has(7102) ? 7102 : 7104);
     };
-    const nightMax = await run({ nightTest: true });
+    const nightMax = await run({ night: true });
     assert.ok(nightMax <= N.LEVELS.soft.max + 2, 'night: brightest ' + nightMax);
-    const strongMax = await run({ nightTest: true, nightStrength: 'strong' });
+    const strongMax = await run({ night: true, nightStrength: 'strong' });
     assert.ok(strongMax <= N.LEVELS.strong.max + 2, 'strong: brightest ' + strongMax);
-    const offMax = await run({ nightTest: true, nightMode: 'off' });
+    const offMax = await run({ night: true, nightMode: 'off' });
     assert.ok(offMax > nightMax, 'off: as by day (' + offMax + ')');
 }));
 

@@ -2,7 +2,7 @@
   "id": "afterglow",
   "title": "Afterglow",
   "description": "Your music, in colour. Shows the song the head unit plays (Bluetooth and whatever the HMI shows as media): a full-screen player with a blurred cover background, an idle mode for night drives and an optional moving glow in the cover's colours, and (optional, off by default) the cover's colours on the ambient light. Play/pause, previous/next and seeking; eight designs; settings in the player (hidden top-left corner). English and German, following the car's language.",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "startType": "autostart",
   "vendor": "custom",
   "loggingId": "OAB2",
@@ -463,17 +463,6 @@
       }
     },
     {
-      "key": "nightTest",
-      "label": "Test: simulate night",
-      "section": "Night",
-      "type": "bool",
-      "default": false,
-      "when": {
-        "nightMode": "auto"
-      },
-      "_comment": "TEMPORARY for the car test by day: out again before main (see night.js)"
-    },
-    {
       "key": "idle",
       "label": "Cover only when unused",
       "section": "Idle mode",
@@ -623,7 +612,6 @@
       "Gentle": "Sanft",
       "Strong": "Stark",
       "Night": "Nacht",
-      "Test: simulate night": "Test: Nacht simulieren",
       "Ambient light": "Ambientelicht",
       "Cover colours on the ambient light": "Cover-Farben aufs Ambientelicht",
       "On (writes to the car, BDC)": "An (schreibt per BDC ans Auto)",

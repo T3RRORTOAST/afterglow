@@ -14,8 +14,6 @@
  *
  * level(setting, strength, isNight): 'soft' | 'strong' | null (off). setting 'auto' (default) follows the car's own
  * day/night verdict (SOME/IP Vehicle.statusDayNightChangeOver), 'off' never.
- * TEMPORARY: the setting "nightTest" (Simulate night) counts as night by day, for the car test - out again before the
- * branch goes to main (app.json, lang.js, main.js nightNow).
  */
 
 const LEVELS = {
