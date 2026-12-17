@@ -362,5 +362,27 @@ test('display: Kit führt den Bildschirm - Ansprüche ohne leere Kopfzeile, Cont
         claims.length = 0;
         d._claimTabs(null, null);
         assert.ok(!claims[0].map(scr).some((q) => Math.round(q.x) === 0), 'without a sheet the column is the HMI\'s');
+        // a strip on top left to the HMI (setTopFree: its own header over the page, now-playing patch): not claimed,
+        // a gesture beginning there not the app's, also over a sheet
+        d.setTopFree(80);
+        claims.length = 0;
+        d._claimTabs(null, null);
+        assert.ok(claims[0].map(scr).every((q) => q.y >= 79.5), 'nothing claimed in the strip: ' + JSON.stringify(claims[0].map(scr)));
+        assert.ok(claims[0].map(scr).some((q) => Math.round(q.y) === 80), 'the page from y 80');
+        taps.length = 0; ran.length = 0;
+        const ty = (40 - pl.oy) / pl.scale;
+        d._touch(1, 400, ty); d._touch(2, 400, 300); d._touch(3, 400, 300);
+        d._touch(1, 140, 140); d._touch(3, 141, 141);
+        await wait(10);
+        assert.deepStrictEqual([taps, ran], [[], ['play']], 'the strip\'s gesture ignored, the page\'s as before');
+        d.sheet = { draw: () => [], back: () => null };
+        claims.length = 0;
+        d._claimTabs(null, null);
+        assert.ok(claims[0].map(scr).every((q) => q.y >= 79.5), 'over a sheet too');
+        d.sheet = null;
+        d.setTopFree(0);
+        claims.length = 0;
+        d._claimTabs(null, null);
+        assert.ok(claims[0].map(scr).some((q) => q.y < 1), 'setTopFree(0): all of it the app\'s again');
     } finally { d.gpu.close(); clearInterval(d.keepTimer); }
 });

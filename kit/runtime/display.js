@@ -100,6 +100,7 @@ class Display {
         this.place = null;
         this.frames = 0; this.jsMs = 0; this.statT = Date.now();
         this.sheet = null;                           // sheet.js page drawn over the app's (openSheet)
+        this.topFree = 0;                            // screen rows on top left to the HMI (setTopFree)
         this.ccuLast = null;                         // last controller state (knob counter, press, push)
         this.ownHidden = new Set();                  // more bar buttons left out where the kit runs the screen (hideButton)
         G.onConfirm(() => { this.lastWords = null; this.tickHandlers.forEach((fn) => fn()); });   // a reset asks / runs out
@@ -424,6 +425,10 @@ class Display {
      */
     _touch(phase, x, y) {
         const inside = (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+        // a gesture that begins in the strip left to the HMI (setTopFree) is the HMI's, all of it: the car's renderer
+        // never sends one (not claimed); a renderer or emulator that does is ignored here too (now-playing patch)
+        if (phase === 1) this.freeGesture = !!(this.topFree && this.own() && y * this.place.scale + this.place.oy < this.topFree);
+        if (this.freeGesture) { if (phase === 3) this.freeGesture = false; return; }
         // the app takes a gesture (ctx.onTouch returned true on its down): all its phases go there (now-playing patch)
         if (this.own() && this.onTouch && !this.sheet && (phase === 1 || this.appGesture)) {
             let took = false;
@@ -504,8 +509,11 @@ class Display {
             // (no header - "chrome": false - no empty rect for it)
             // a sheet open: the HMI's back arrow column too, below its header strip (home stays the HMI's) - a tap
             // there goes back in the sheet instead of leaving the app (now-playing patch)
-            const back = this.sheet ? [{ x: 0, y: HMI.backTop, w: hx, h: pl.h - HMI.backTop }] : [];
-            this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: this.headH(), w: W - hx, h: pl.h - this.headH() }].concat(back)
+            // a strip on top left to the HMI (setTopFree: its own, original header over a "chrome": false screen):
+            // nothing claimed there, its taps and swipes go to the HMI (now-playing patch)
+            const back = this.sheet ? [{ x: 0, y: Math.max(HMI.backTop, this.topFree), w: hx, h: pl.h - Math.max(HMI.backTop, this.topFree) }] : [];
+            const top = Math.max(this.headH(), this.topFree);
+            this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: top, w: W - hx, h: pl.h - top }].concat(back)
                 .filter((q) => q.w > 0 && q.h > 0).map(logical));
             return;
         }
@@ -906,6 +914,9 @@ class Display {
     }
     /** Header height: 0 for "chrome": false (the app draws the whole screen itself, e.g. a game). */
     headH() { return this.screen && this.screen.chrome === false ? 0 : FULL.headH; }
+    /** Leave the top px screen rows to the HMI: no touch claimed there (its own header over a "chrome": false
+     *  screen; the app keeps them see-through). 0: all of it the app's again. (now-playing patch) */
+    setTopFree(px) { this.topFree = Math.max(0, Number(px) || 0); }
 
     /**
      * The HMI's bar buttons in screen pixels, unscrolled: [{ id, label, x, w }]. Where the kit runs

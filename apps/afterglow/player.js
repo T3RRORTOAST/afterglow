@@ -8,7 +8,7 @@
  *                                  opts = { design, side, ink, show, corners }: side 'left' mirrors Klassik; ink 'dark':
  *                                  the overlay black on a lightened scene (not in Nacht); show: what the overlay draws
  *                                  ({ title, artist, album, time, buttons }, each on unless false); corners false: no
- *                                  invisible corners (view.js)
+ *                                  invisible corners (view.js): the cover is the settings' target instead (coverRect)
  *   Player                         pure state: idle value and cover cross-fade; the clock is passed in
  *   draw(rec, L, model, st, ids, actions, hl)
  *                                  pre-composed scenes (image ids) + the live overlay into a Recorder;
@@ -226,7 +226,22 @@ function draw(rec, L, model, st, ids, actions, hl) {
     if (L.corners !== false) {
         rec.target(L.diag.x, L.diag.y, L.diag.w, L.diag.h, press('diag'), 'diag');
         rec.target(L.gear.x, L.gear.y, L.gear.w, L.gear.h, press('settings'), 'settings');
+    } else {
+        // no corners (the view under the HMI's header): the cover opens the settings; after the buttons, so where
+        // one lies on the cover the button wins (the kit takes the first target hit)
+        const c = coverRect(L);
+        if (c) rec.target(c.x, c.y, c.w, c.h, press('settings'), 'settings', c.r);
     }
+}
+
+/** the cover's tap area on the page (cut to it: Kino's and Dock's reach past its edges); r: round (Ring) */
+function coverRect(L) {
+    const c = L.cover;
+    if (!c || !(c.size > 0)) return null;
+    const x0 = Math.max(0, c.x), y0 = Math.max(0, c.y), x1 = Math.min(L.w, c.x + c.size), y1 = Math.min(L.h, c.y + c.size);
+    if (x1 <= x0 || y1 <= y0) return null;
+    const round = c.r >= c.size / 2 - 0.5 && x0 === c.x && y0 === c.y && x1 === c.x + c.size && y1 === c.y + c.size;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, r: round ? c.size / 2 : undefined };
 }
 
 /**
@@ -256,4 +271,4 @@ function barFrac(L, sx, sy) {
     return clamp((sx - L.bar.x) / L.bar.w, 0, 1);
 }
 
-module.exports = { layout, Player, draw, barHit, barFrac, DESIGNS: designs.ORDER, NAMES: designs.ORDER.map((d) => designs.D[d].name) };
+module.exports = { layout, Player, draw, coverRect, barHit, barFrac, DESIGNS: designs.ORDER, NAMES: designs.ORDER.map((d) => designs.D[d].name) };

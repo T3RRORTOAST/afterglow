@@ -328,13 +328,23 @@ test('Anzeigen: Titel, Interpret, Album, Zeitleiste, Knöpfe einzeln aus; keine 
         assert.deepStrictEqual(texts(none), [], d + ': no text');
     }
 });
-test('layout: ohne Ecken (Ansicht mit Statusleiste) keine unsichtbaren Ziele', () => {
+test('layout: ohne Ecken (Ansicht unter der Kopfzeile der HMI) keine unsichtbaren Ziele, das Cover öffnet die Einstellungen', () => {
     const A = P.layout(1920, 640, false, { corners: false });
     assert.strictEqual(A.corners, false);
     assert.strictEqual(P.layout(1920, 720, false).corners, true, 'the default: with corners');
     const rec = new Recorder(1920, 640);
     P.draw(rec, A, model, { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, {});
-    assert.deepStrictEqual(rec.targets.map((t) => t.key).sort(), ['next', 'play', 'prev']);
+    assert.deepStrictEqual(rec.targets.map((t) => t.key).sort(), ['next', 'play', 'prev', 'settings']);
+    const s = rec.targets[rec.targets.length - 1];
+    assert.strictEqual(s.key, 'settings', 'after the buttons: a button on the cover wins (the first hit counts)');
+    assert.deepStrictEqual([s.x, s.y, s.w, s.h], [A.cover.x, A.cover.y, A.cover.size, A.cover.size]);
+    // cut to the page where the cover reaches past it (Kino, Dock); round on Ring
+    for (const d of P.DESIGNS) {
+        const c = P.coverRect(P.layout(1920, 640, false, { design: d }));
+        assert.ok(c && c.x >= 0 && c.y >= 0 && c.x + c.w <= 1920 && c.y + c.h <= 640, d + ': ' + JSON.stringify(c));
+    }
+    assert.ok(P.coverRect(P.layout(1920, 640, false, { design: 'ring' })).r > 0, 'Ring: a round target');
+    assert.strictEqual(P.coverRect(P.layout(1920, 640, false, { design: 'klassik' })).r, undefined);
 });
 
 test('layout: Cover auf ganzen Pixeln, auch unter der Kopfzeile (640 hoch) - sonst verrutschen die Zeilen (1.0.0 im Emulator)', () => {

@@ -29,7 +29,7 @@ const DE = {
     'Tap here': 'Hier tippen',
     'or push the controller up': 'oder Controller nach oben drücken',
     'or hold the controller for 1 s': 'oder Controller 1 s gedrückt halten',
-    'Tap the gear': 'Aufs Zahnrad tippen',
+    'Tap the cover': 'Aufs Cover tippen',
     'Hold the controller for 1 s': 'Controller 1 s gedrückt halten',
     'Where the settings and the diagnosis are': 'Wo die Einstellungen und die Diagnose sind',
     'Got it': 'Verstanden',

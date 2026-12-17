@@ -43,10 +43,10 @@ function fakeCtx(opts) {
             onClick: (n, fn) => { st.clicks[n] = fn; }, open: (n) => st.opened.push(n), close: (n) => { st.closed.push(n); return Promise.resolve(); },
             isVisible: (n) => n === 'PLAYER', hasFocus: () => true, onFocus: () => {},
         },
-        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour, nightMode: o.nightMode, nightStrength: o.nightStrength, ambient: o.ambient, ambientZones: o.ambientZones, view: o.view })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: () => {}, schema: [] },
+        settings: { get: (k) => ({ demo: o.demo, idle: o.idle, idleAfter: o.idleAfter, side: o.side, design: o.design, language: o.language, glow: o.glow, glowFps: o.glowFps, ink: o.ink, showButtons: o.showButtons, showTime: o.showTime, tourSeen: !o.tour, tourOemSeen: o.tourOem != null ? !o.tourOem : !o.tour, nightMode: o.nightMode, nightStrength: o.nightStrength, ambient: o.ambient, ambientZones: o.ambientZones, view: o.view })[k], set: (k, v) => { (st.sets = st.sets || []).push([k, v]); }, onChange: (fn) => { (st.changeFns = st.changeFns || []).push(fn); }, schema: [] },
         log,
         spec: JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8')),
-        display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null },
+        display: { active: () => !!o.full, place, own: () => !!o.full, gpu: o.gpu || null, setTopFree: (px) => { st.topFree = px; } },
         onTap: (fn) => { st.tapFn = fn; },
         onTouch: (fn) => { st.touchFn = fn; },
         onTab: (fn) => { st.tabFn = fn; },
@@ -935,7 +935,7 @@ test('main: Ambientelicht nach Cover - aus: kein BDC; an mit Demo: nur der simul
     hexes.forEach((c) => assert.strictEqual(Math.max.apply(null, c), 254, 'bright: ' + line));
 }));
 
-test('main: Ansicht mit Statusleiste - Inhalt unter der Kopfzeile, Zahnrad statt Ecken, Zeitleiste 80 px tiefer', () => withTimers(async () => {
+test('main: Ansicht mit Statusleiste - Kopfzeile der HMI frei, Inhalt darunter, Cover statt Ecken, Zeitleiste 80 px tiefer', () => withTimers(async () => {
     const st = fakeCtx({ full: true, view: 'oem' });
     const sheets = [];
     st.ctx.sheet = (sh) => { sheets.push(sh); return true; };
@@ -946,20 +946,25 @@ test('main: Ansicht mit Statusleiste - Inhalt unter der Kopfzeile, Zahnrad statt
     assert.ok(scene && scene.w === 1920 && scene.h === 640, 'scenes for the content below the header');
     let cv = await frame(st);
     assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['next', 'play', 'prev', 'settings'], 'no invisible corners');
-    assert.ok(cv.said.indexOf('Afterglow') >= 0, 'the header');
+    assert.ok(cv.said.indexOf('Afterglow') < 0, 'no header of its own: the HMI\'s');
+    assert.strictEqual(st.topFree, 80, 'the header strip left to the HMI (no touch claimed there)');
+    cv.targets.forEach((t) => assert.ok(t.y >= 80, 'nothing in the header: ' + JSON.stringify(t)));
     const L = require(path.join(APP, 'player.js')).layout(1920, 640, false);
     const nx = target(cv, 'next');
     assert.ok(Math.abs(nx.x - (L.buttons.next - L.buttons.r)) < 0.01, JSON.stringify(nx));
     assert.ok(Math.abs(nx.y + nx.h / 2 - (L.buttons.y + 80)) < 0.01, 'the buttons 80 px down');
-    const gear = target(cv, 'settings');
-    assert.ok(gear.x >= 84 && gear.y + gear.h <= 80, 'the gear in the header: ' + JSON.stringify(gear));
+    const cov = target(cv, 'settings');
+    assert.deepStrictEqual([cov.x, cov.y, cov.w, cov.h], [L.cover.x, L.cover.y + 80, L.cover.size, L.cover.size], 'the cover is the settings');
+    // the strip see-through: a CLEAR inside a CLIP of the header, the page cut to its rect
+    const w = Array.from(cv.words());
+    assert.ok(w.indexOf(pack([0, 0, 0, 0])) >= 0, 'a see-through clear');
     // the time bar: where it is drawn now (80 px down), not where it was
     const bx = L.bar.x + 0.5 * L.bar.w, by = L.bar.y + L.bar.h / 2;
     assert.strictEqual(st.touchFn(1, bx, by), false, 'the old place: nothing');
     assert.strictEqual(st.touchFn(1, bx, by + 80), true);
     assert.strictEqual(st.touchFn(3, bx, by + 80), true);
     assert.deepStrictEqual(controls(st), ['control: seek (demo)']);
-    // the gear opens the settings
+    // the cover opens the settings
     cv = await frame(st);
     target(cv, 'settings').run();
     assert.strictEqual(sheets.length, 1);
@@ -1006,6 +1011,7 @@ test('main: Ansicht umschalten - Szenen neu in der neuen Größe, keine alte ges
     const shownH = (cv) => Array.from(cv.images).map((id) => imageById.get(id)).filter((im) => im && im.w === 1920).map((im) => im.h);
     let cv = await frame(st);
     assert.ok(shownH(cv).indexOf(720) >= 0, 'full screen: the 720 px scenes');
+    assert.strictEqual(st.topFree, 0, 'full screen: all of it the app\'s');
     st.o.view = 'oem';
     cv = await frame(st);
     assert.ok(shownH(cv).indexOf(720) < 0, 'right after the switch no 720 px scene stretched over 640 px');
@@ -1016,30 +1022,37 @@ test('main: Ansicht umschalten - Szenen neu in der neuen Größe, keine alte ges
     assert.ok(target(cv, 'settings') && !target(cv, 'diag'));
 }));
 
-test('Kurz erklärt mit Statusleiste: Pfeil zum Zahnrad, Diagnose nur als Text, keine Ecken', () => {
+test('Kurz erklärt unter der Kopfzeile der HMI: Ring ums Cover, Diagnose nur als Text, keine Ecken', () => {
     require(path.join(APP, 'lang.js')).set('en');      // (the words are checked in English)
     const tour = require(path.join(APP, 'tour.js'));
-    const L = require(path.join(APP, 'player.js')).layout(1920, 640, false, { corners: false });
-    const xs = [], arcs = [], said = [];
-    const rec = {
-        fillRect() {}, roundRect() {},
-        arc(cx, cy, r0, r1, a0, a1) { arcs.push({ cx, a0 }); },
-        text(s, x, y, size, c, o) { said.push(s); if (!(o && o.align)) xs.push(['text ' + s, x]); },
-        line(x0, y0, x1) { xs.push(['line', Math.min(x0, x1)]); },
-        circle(x, y, r) { xs.push(['circle', x - r]); },
-        polyline(pts) { xs.push(['polyline', Math.min.apply(null, pts.map((p) => p[0]))]); },
-    };
-    const T = tour.draw(rec, L, { col: 84, view: 'oem', gearX: 300 });
-    assert.strictEqual(T.gear, null); assert.strictEqual(T.diag, null);
-    assert.ok(T.ok.w > 0 && T.ok.y + T.ok.h < 640, 'Got it on the page');
-    assert.strictEqual(arcs.length, 0, 'no corner marks');
-    xs.forEach(([what, x]) => assert.ok(x >= 84, what + ' at x ' + x));
-    assert.ok(xs.some(([what, x]) => what === 'line' && x === 300), 'an arrow up to the gear');
-    assert.ok(said.indexOf('Hold the controller for 1 s') >= 0, 'the diagnosis: only the controller');
-    assert.ok(said.indexOf('Tap the gear') >= 0);
+    const P = require(path.join(APP, 'player.js'));
+    for (const design of P.DESIGNS) {
+        const L = P.layout(1920, 640, false, { corners: false, design });
+        const xs = [], arcs = [], said = [], rings = [];
+        const rec = {
+            fillRect() {}, roundRect() {},
+            strokeRoundRect(x, y, w, h) { rings.push({ x, y, w, h }); },
+            arc(cx, cy, r0, r1, a0, a1) { arcs.push({ cx, a0 }); },
+            text(s, x, y, size, c, o) { said.push(s); if (!(o && o.align)) xs.push(['text ' + s, x]); },
+            line(x0, y0, x1) { xs.push(['line', Math.min(x0, x1)]); },
+            circle(x, y, r) { xs.push(['circle', x - r]); },
+            polyline(pts) { xs.push(['polyline', Math.min.apply(null, pts.map((p) => p[0]))]); },
+        };
+        const T = tour.draw(rec, L, { col: 84, view: 'oem' });
+        assert.deepStrictEqual(T.gear, P.coverRect(L), design + ': the cover is the settings\' target');
+        assert.strictEqual(T.diag, null);
+        assert.ok(T.ok.w > 0 && T.ok.y + T.ok.h < 640, 'Got it on the page');
+        assert.strictEqual(arcs.length, 0, 'no corner marks');
+        assert.strictEqual(rings.length, 1, design + ': a ring round the cover');
+        const c = P.coverRect(L), g = rings[0];
+        assert.ok(g.x <= c.x && g.y <= c.y && g.x + g.w >= c.x + c.w && g.y + g.h >= c.y + c.h && g.y >= 0, design + ': round it, on the page');
+        xs.forEach(([what, x]) => assert.ok(x >= 84, design + ': ' + what + ' at x ' + x));
+        assert.ok(said.indexOf('Hold the controller for 1 s') >= 0, 'the diagnosis: only the controller');
+        assert.ok(said.indexOf('Tap the cover') >= 0);
+    }
 });
 
-test('main: Kurz erklärt in der Ansicht mit Statusleiste - Zahnrad markiert, Tipp darauf öffnet die Einstellungen', () => withTimers(async () => {
+test('main: Kurz erklärt in der Ansicht mit Statusleiste - das Cover markiert, Tipp darauf öffnet die Einstellungen', () => withTimers(async () => {
     const st = fakeCtx({ full: true, view: 'oem', tour: true });
     const sheets = [];
     st.ctx.sheet = (sh) => { sheets.push(sh); return true; };
@@ -1048,8 +1061,30 @@ test('main: Kurz erklärt in der Ansicht mit Statusleiste - Zahnrad markiert, Ti
     const cv = await frame(st);
     assert.deepStrictEqual(cv.targets.map((t) => t.key).sort(), ['tour_ok', 'tour_settings']);
     const g = target(cv, 'tour_settings');
-    assert.ok(g.y + g.h <= 80, 'the mark is the gear in the header');
+    const L = require(path.join(APP, 'player.js')).layout(1920, 640, false);
+    assert.deepStrictEqual([g.x, g.y], [L.cover.x, L.cover.y + 80], 'the mark is the cover, below the HMI\'s header');
     g.run();
     assert.strictEqual(sheets.length, 1);
-    assert.ok((st.sets || []).some(([k, v]) => k === 'tourSeen' && v === true));
+    assert.deepStrictEqual(st.sets, [['tourOemSeen', true]], 'its own "seen", the full screen\'s untouched');
+}));
+
+test('main: Kurz erklärt - im Vollbild die Ecken; umgestellt auf die Kopfzeile der HMI kommt die Tour noch einmal, aufs Cover', () => withTimers(async () => {
+    const st = fakeCtx({ full: true, tour: false, tourOem: true });     // the full screen's tour seen, the other not
+    await impl.start(st.ctx);
+    await wait(250);
+    let cv = await frame(st);
+    assert.ok(!target(cv, 'tour_ok'), 'full screen: its tour was seen');
+    assert.ok(target(cv, 'diag') && target(cv, 'settings'), 'the corners');
+    st.o.view = 'oem';
+    st.changeFns.forEach((fn) => fn('view', 'oem'));
+    cv = await frame(st);
+    assert.ok(target(cv, 'tour_ok'), 'switched: the tour again');
+    assert.ok(target(cv, 'tour_settings').y >= 80, 'pointing at the cover, not a corner');
+    target(cv, 'tour_ok').run();
+    assert.deepStrictEqual(st.sets, [['tourOemSeen', true]]);
+    // and back: the full screen's tour stays seen
+    st.o.view = 'full';
+    st.changeFns.forEach((fn) => fn('view', 'full'));
+    cv = await frame(st);
+    assert.ok(!target(cv, 'tour_ok'), 'back on the full screen: no tour');
 }));

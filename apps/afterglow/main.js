@@ -291,7 +291,7 @@ mgu.run({
         const buttonsShown = () => settings.get('showButtons') !== false;
         const layoutOpts = (e) => ({ design: settings.get('design') || 'klassik', side: settings.get('side') === 'left' ? 'left' : 'right',
             ink: inkFor(e === undefined ? heldEntry : e), show: showOpts(), night: nightLevel() });
-        // the view (setting "view", view.js): the full screen (the default) or the page below a header with the HMI's status bar
+        // the view (setting "view", view.js): the full screen (the default) or the page below the HMI's own header (it draws nothing there)
         const viewMode = () => view.mode(settings.get('view'));
         const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
         let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
@@ -302,18 +302,21 @@ mgu.run({
          * of its two marks, or the controller pushed up, opens that page too).
          */
         let tourShown = false, tourDone = false;
-        const tourWanted = () => !tourDone && settings.get('tourSeen') !== true;
+        // each view has its tour, seen apart (the view under the HMI's header: the cover is the settings): switched to
+        // it, its tour comes once, the full screen's keeps its corners
+        const tourKey = () => (viewMode() === 'oem' ? 'tourOemSeen' : 'tourSeen');
+        const tourWanted = () => !tourDone && settings.get(tourKey()) !== true;
         /** "Show quick tour again" (settings, General): "seen" forgotten, the settings close, the tour over the player */
         function tourAgain() {
             log.info('tour: again (settings)');
-            settings.set('tourSeen', false);
+            settings.set(tourKey(), false);
             tourDone = false;
             return 'close';
         }
         function closeTour(then) {
             if (tourDone) return;
             tourDone = true; tourShown = false;
-            settings.set('tourSeen', true);
+            settings.set(tourKey(), true);
             log.info('tour: closed' + (then ? ' -> ' + then : ''));
             player.input(Date.now());
             if (then === 'settings') openSettings();
@@ -325,7 +328,8 @@ mgu.run({
             log.info('setting: ' + key + ' = ' + v);
             if (String(key).indexOf('ambient') === 0 && ambTraceRef) ambTraceRef('setting', { key: key, value: v });
             if (key === 'language') applyLang();
-            if (key === 'tourSeen' && v === false) tourDone = false;     // (unset - the emulator's panel: the tour again)
+            if ((key === 'tourSeen' || key === 'tourOemSeen') && v === false) tourDone = false;     // (unset - the emulator's panel: the tour again)
+            if (key === 'view') tourDone = false;                          // the other view: its own tour, if not seen yet
             kick();
         });
         let full = false, grabbing = false, ccuT = 0;
@@ -575,8 +579,8 @@ mgu.run({
         setInterval(sync, 200);
         if (ui.onFocus) ui.onFocus(() => sync());
 
-        // hr: the header (view "oem"); shownWH: the size the shown scenes were built for (another one: not drawn)
-        let sr = null, hr = null, shownKey = null, shownWH = null, sceneBusy = false;
+        // shownWH: the size the shown scenes were built for (another one: not drawn)
+        let sr = null, shownKey = null, shownWH = null, sceneBusy = false;
         let cur = 0, prevHeld = false;                   // PAIRS[cur]: the shown cover's ids; the other set: the previous one (while held)
         /*
          * The moving glow (setting "glow": off / calm / lively; glow.js): only on the renderer's full screen in its own
@@ -734,6 +738,8 @@ mgu.run({
             player.idleMs = idleAfterMs();
             // the page's rect on the screen: all of it, or below the header (view.js); the diagnosis always all of it
             const VR = full ? view.rect(viewMode(), pl.w, pl.h) : { x: 0, y: 0, w: W, h: H };
+            // the HMI's header strip over the page (view "oem"): no touch claimed there, it is the HMI's
+            if (ctx.display && ctx.display.setTopFree) ctx.display.setTopFree(full && !diagOn ? VR.y : 0);
             if (diagOn) { meter.active(false); return renderDiag(cv, pl, full ? pl.w : W, full ? pl.h : H, now); }
             const w = VR.w, h = VR.h;
             const lo = Object.assign(layoutOpts(), { corners: VR.y === 0 }), LA = P.layout(w, h, false, lo), LI = P.layout(w, h, true, lo);
@@ -772,34 +778,27 @@ mgu.run({
             } else palShown = null;
             const model = st.animating || lit || scrub ? m : stepped(m);
             if (full) {
-                // the header (view "oem"): drawn first, the quick tour points at its gear
-                let G = null;
-                if (VR.y > 0) {
-                    if (!hr || hr.w !== pl.w) hr = new Recorder(pl.w, view.HEAD_H);
-                    hr.reset();
-                    G = view.drawHeader(hr, pl.w, { fade: st.idle, ink: LA.night ? LA.night.text : 1, mark: tourShown });
-                }
                 if (!sr || sr.w !== w || sr.h !== h) sr = new Recorder(w, h);
                 sr.reset();
                 P.draw(sr, tourShown ? Object.assign({}, LA, { show: tour.UNDER }) : LA, model, st, ids, actions, hl);
                 if (tourShown) {
                     // the quick tour over the page: its marks and "Got it" are the only targets (a tap elsewhere: ctx.onTap)
                     sr.targets.length = 0;
-                    const T = tour.draw(sr, LA, { col: HMI_COL_PX, view: G ? 'oem' : 'full', gearX: G ? G.gear.x + G.gear.w / 2 : 0 });
+                    const T = tour.draw(sr, LA, { col: HMI_COL_PX, view: VR.y > 0 ? 'oem' : 'full' });
                     if (T.gear) sr.target(T.gear.x, T.gear.y, T.gear.w, T.gear.h, () => closeTour('settings'), 'tour_settings');
                     if (T.diag) sr.target(T.diag.x, T.diag.y, T.diag.w, T.diag.h, () => closeTour('diag'), 'tour_diag');
                     sr.target(T.ok.x, T.ok.y, T.ok.w, T.ok.h, () => closeTour(), 'tour_ok');
                 }
-                cv.xf(1, VR.x, VR.y).append(sr).xf();
-                if (G) cv.xf(1, 0, 0).append(hr).xf();
+                if (VR.y > 0) {
+                    // under the HMI's own header: the strip see-through (the HMI's header shows), the page cut to its
+                    // rect (Kino's cover, the glow's clouds reach up past it)
+                    view.clearHeader(cv.xf(1, 0, 0), pl.w).xf();
+                    cv.xf(1, VR.x, VR.y).clip(0, 0, w, h).append(sr).noclip().xf();
+                } else cv.xf(1, VR.x, VR.y).append(sr).xf();
                 // the targets in the page's logical px (the kit hands taps on them to actions.press); the page's own moved by VR
                 const s = pl.scale || 1, ox = pl.ox || 0, oy = pl.oy || 0;
                 const put = (x, y, t) => cv.target((x - ox) / s, (y - oy) / s, t.w / s, t.h / s, t.run, t.key, t.r != null ? t.r / s : undefined);
                 sr.targets.forEach((t) => put(t.x + VR.x, t.y + VR.y, t));
-                if (G) {
-                    const run = tourShown ? () => closeTour('settings') : () => actions.press('settings');
-                    put(G.gear.x, G.gear.y, { w: G.gear.w, h: G.gear.h, run, key: tourShown ? 'tour_settings' : 'settings' });
-                }
             } else {
                 P.draw(cv, LA, model, st, ids, actions, hl);
             }
