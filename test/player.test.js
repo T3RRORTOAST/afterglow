@@ -336,3 +336,11 @@ test('layout: ohne Ecken (Ansicht mit Statusleiste) keine unsichtbaren Ziele', (
     P.draw(rec, A, model, { idle: 0, xfade: null, animating: false }, { cur: { awake: 0, idle: 0 }, prev: null }, {});
     assert.deepStrictEqual(rec.targets.map((t) => t.key).sort(), ['next', 'play', 'prev']);
 });
+
+test('layout: Cover auf ganzen Pixeln, auch unter der Kopfzeile (640 hoch) - sonst verrutschen die Zeilen (1.0.0 im Emulator)', () => {
+    for (const h of [720, 640]) for (const d of P.DESIGNS) for (const idle of [false, true]) {
+        const c = P.layout(1920, h, idle, { design: d }).cover;
+        if (!c) continue;
+        for (const k of ['x', 'y', 'size']) assert.ok(Number.isInteger(c[k]), h + ' ' + d + (idle ? ' ruhend' : '') + ': cover.' + k + ' = ' + c[k]);
+    }
+});

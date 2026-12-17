@@ -69,6 +69,10 @@ function layout(w, h, idle, opts) {
             shadow: black ? null : { dy: 48 * k, blur: 140 * k, alpha: 0.7 },
         });
     }
+    // the cover on whole pixels: cover.js scales and pastes it as an n x n picture; with k != 1 (the page under the
+    // status bar is 640 high) a fractional size shifted every row against the last (stripes, 1.0.0 in the emulator)
+    const c = L.cover;
+    if (c) L.cover = Object.assign({}, c, { x: Math.round(c.x), y: Math.round(c.y), size: Math.round(c.size) });
     return L;
 }
 
