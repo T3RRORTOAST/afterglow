@@ -7,7 +7,7 @@ whole display – and flow into the next song's colours when the track changes.
 
 ![iDrive 7](https://img.shields.io/badge/iDrive_7-MGU-1c69d4?style=flat-square)
 ![Display](https://img.shields.io/badge/display-1920%C3%97720-444?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.9.2-ff3d8b?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.9.3-ff3d8b?style=flat-square)
 ![Languages](https://img.shields.io/badge/languages-EN_%7C_DE-2bb3c0?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f5a524?style=flat-square)
 
@@ -345,10 +345,9 @@ open the link to the car.
   when the cover has only one hue); or *Lines in the cover colour, footwell white*. The roof light cannot be reached this way
   (it follows the car's own colour; KB `signals/AMBIENT_SIGNALS.md`).
 - **Black-and-white covers:** *White* (default), *Keep the last colour* or *The car's own colour* - never dark, never off.
-- **The car's grey stand-in cover** at a song change (shown for 1-3 s until the new cover has come) never reaches the
-  light: a cover without colour that follows a coloured one waits 6 s; if a coloured cover comes in that time the light
-  goes straight to it, and that grey picture is skipped from then on. Only a grey cover that stays is treated as a real
-  black-and-white one (car test 2026-12-17).
+- **The car's stand-in cover** (an 11800-byte JPEG: a grey square with a picture sign, written into the cover file for
+  1-3 s at a song change until the new cover has come) is dropped where covers come in (`media.js`): the page and the
+  light keep the old cover until the new one is there (car test 2026-12-17).
 - **The change at a new song.** A write takes ~200 ms on the MGU and the modules do not fade by themselves; the G23 has
   12 modules, so one round over all is ~2.4 s. *Fast*: with two colours a wave - each module once, straight to its new
   colour, the dash from the middle out, the doors, then the footwell; with one colour a real 2.5 s fade with one write

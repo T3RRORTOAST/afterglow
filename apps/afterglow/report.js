@@ -69,6 +69,7 @@ function coverRows(src, now) {
         ['Teilstücke', String(s.chunks)],
         ['Fertige Cover', String(s.covers)],
         ['Zu groß', String(s.tooBig)],
+        ['Platzhalter verworfen', String(s.standIn || 0)],
         ['Fond ignoriert', String(s.rearIgnored)],
         ['Letztes Cover', lc ? lc.bytes + ' B, ' + headFormat(lc.head) + ' (' + lc.head + ')' : '–'],
         ['Empfangen', age(s.lastCoverAt)],

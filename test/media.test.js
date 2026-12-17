@@ -269,3 +269,57 @@ test('media: dasselbe Bild für ein neues Lied behält seine id (G23: Cover-Date
     h.onCover({ totalSize: 3, offset: 0, coverArt: [1, 2, 3], coverArtId: 6, trackId: 2, sink: 0 });
     assert.strictEqual(h.state().coverId, h1);
 });
+
+/* ---------- the car's stand-in cover (11800-byte JPEG, car test 2026-12-17) ---------- */
+const standIn = () => { const b = Buffer.alloc(11800, 0x41); b[0] = 0xFF; b[1] = 0xD8; return b; };
+test('media: Platzhalter-Cover des Autos wird nie gezeigt - altes Cover bleibt, bis das neue da ist (MediaPlayer)', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    const covers = [];
+    md.on('cover', (x) => covers.push(x.id));
+    const A = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]), B = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 3, 4]);
+    md.onPlayer(snap());
+    md.onPlayerCover({ tkey: snap().tkey, bytes: A });
+    const a = md.state().coverId;
+    // as in the car: the stand-in comes for the old song, then the change, again the stand-in, the new cover 3 s later
+    c.add(20000);
+    md.onPlayerCover({ tkey: snap().tkey, bytes: standIn() });
+    assert.strictEqual(md.state().coverId, a, 'the old song keeps its cover');
+    c.add(200);
+    const next = snap({ title: 'Next', tkey: 'BtA|Next|Band|2' });
+    md.onPlayer(next);
+    md.onPlayerCover({ tkey: next.tkey, bytes: standIn() });
+    for (let i = 0; i < 20; i++) { c.add(500); assert.strictEqual(md.state().coverId, a, 'old cover, ' + (i + 1) * 500 + ' ms after the change'); }
+    md.onPlayerCover({ tkey: next.tkey, bytes: B });
+    const b = md.state().coverId;
+    assert.ok(b && b !== a);
+    assert.strictEqual(covers.length, 2, 'the stand-in is never handed on (page, light): ' + covers);
+    assert.strictEqual(md.stats().standIn, 2);
+});
+
+test('media: Platzhalter-Cover auch über HmiMediaState verworfen', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onMeta(meta('T', 'A', 1));
+    md.onCover({ totalSize: 3, offset: 0, coverArt: [1, 2, 3], coverArtId: 5, trackId: 1, sink: 0 });
+    const a = md.state().coverId;
+    c.add(5000);
+    md.onMeta(meta('T2', 'A', 2));
+    const s = standIn();
+    md.onCover({ totalSize: s.length, offset: 0, coverArt: Array.from(s), coverArtId: 6, trackId: 2, sink: 0 });
+    c.add(9000);
+    assert.strictEqual(md.state().coverId, a, 'old cover stays while the stand-in is all there is');
+    md.onCover({ totalSize: 3, offset: 0, coverArt: [7, 8, 9], coverArtId: 7, trackId: 2, sink: 0 });
+    assert.ok(md.state().coverId && md.state().coverId !== a);
+    // a song with no cover at all and no stand-in: the old cover only for the usual few seconds
+    md.onMeta(meta('T3', 'A', 3));
+    c.add(7000);
+    assert.strictEqual(md.state().coverId, null);
+});
+
+test('media: nur genau das Platzhalter-Cover wird erkannt', () => {
+    const { isStandIn } = app('media');
+    assert.ok(isStandIn(standIn()));
+    const other = standIn().slice(0, 11799);
+    assert.ok(!isStandIn(other), 'another size');
+    const png = standIn(); png[0] = 0x89;
+    assert.ok(!isStandIn(png), 'not a JPEG');
+});

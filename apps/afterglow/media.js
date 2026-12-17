@@ -34,6 +34,14 @@ const MP_RUN_MAX_MS = 5000;     // a MediaPlayer source that says it plays: its 
 const EXPECT_MS = 2500;         // play / pause just pressed: shown at once, until the source says so (or this long)
 const SEEK_HOLD_MS = 2500;      // a seek: its position, until the source sends a newer time
 
+/* The car's stand-in cover: at a song change the car writes its own "no picture yet" image (a grey square with a picture
+   sign) into the cover file for 1-3 s, until the new cover has come - always the same JPEG of 11800 bytes (car tests
+   2026-12-06 to 2026-12-17, also before the song change is reported). It is never shown, on the page or on the ambient
+   light: the old cover stays until the new one is there. */
+const STAND_IN_BYTES = 11800;
+const STAND_IN_CARRY_MS = 3000;  // a stand-in this shortly before a song change belongs to the new song
+function isStandIn(b) { return !!b && b.length === STAND_IN_BYTES && b[0] === 0xFF && b[1] === 0xD8; }
+
 const NOOP_LOG = { info() {}, warn() {}, error() {} };
 
 function fmtOf(head) {
@@ -90,14 +98,16 @@ class Media extends EventEmitter {
         this.noCover = false;        // the HMI said: this track has no cover
         this.store = [];             // [{ id, bytes, trackId }], newest last, at most KEEP_COVERS
 
-        this.counts = { meta: 0, progress: 0, chunks: 0, covers: 0, tooBig: 0, rearIgnored: 0 };
+        this.counts = { meta: 0, progress: 0, chunks: 0, covers: 0, tooBig: 0, rearIgnored: 0, standIn: 0 };
+        this.standInAt = null;       // when the car's stand-in cover came last
+        this.standInTrack = null;    // trackKey of the song the stand-in came for (HmiMediaState): the old cover stays
         this.lastCover = null;
         this.lastMetaAt = null; this.lastProgressAt = null; this.lastCoverAt = null;
         this._sig = null;
 
         // MediaPlayer (players.js): the last snapshot and this model's view of it
         this.mp = null;              // { instance, title, artist, album, tkey, elapsedMs, totalMs, timeAt, playing, ... }
-        this.mpv = null;             // { tkey, trackKey, changeAt, coverId, prevCoverId }
+        this.mpv = null;             // { tkey, trackKey, changeAt, coverId, prevCoverId, standIn }
         this.mpCovers = 0;
         this.expect = null;          // { paused, until }
         this.mpSeek = null;          // { ms, at }
@@ -154,6 +164,7 @@ class Media extends EventEmitter {
 
     _newTrack(m, t) {
         this.prevCoverId = this._shownCover(t);
+        const standIn = this.standInAt !== null && t - this.standInAt < STAND_IN_CARRY_MS;
         this.trackCount++;
         this.hasTrack = true;
         this.title = m.title; this.artist = m.artist; this.album = m.album;
@@ -170,7 +181,19 @@ class Media extends EventEmitter {
         // a cover that came in just before its metadata
         const last = this.store[this.store.length - 1];
         if (last && m.trackId !== null && last.trackId !== null && String(last.trackId) === String(m.trackId)) this.coverId = last.id;
+        this.standInTrack = standIn ? this.trackKey : null;
         this.log.info('media: track change #' + this.trackCount);
+    }
+
+    /** the car's stand-in cover came: dropped (logged with its checksum, to pin it) */
+    _standIn(t, bytes, via) {
+        this.counts.standIn++;
+        this.standInAt = t;
+        if (this.counts.standIn === 1) {
+            let sum = '';
+            try { sum = ', sha1 ' + require('crypto').createHash('sha1').update(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes)).digest('hex'); } catch (e) {}
+            this.log.info('media: stand-in cover of the car (' + bytes.length + ' B' + sum + ', ' + via + ') - dropped, the old cover stays');
+        }
     }
 
     onProgress(v) {
@@ -206,10 +229,16 @@ class Media extends EventEmitter {
             this.log.warn('media: cover too big (' + Number(v.totalSize) + ' B), dropped');
             return;
         }
+        const trackId = v.trackId === undefined ? null : v.trackId;
+        if (isStandIn(r.bytes)) {
+            this._standIn(t, r.bytes, 'HmiMediaState');
+            if (this.hasTrack && (trackId === null || sameId(trackId, this.trackId))) this.standInTrack = this.trackKey;
+            this._changed();
+            return;
+        }
         const head = r.bytes.slice(0, 4);
         this.counts.covers++;
         this.lastCover = { bytes: r.bytes.length, head: hex(head, 4) };
-        const trackId = v.trackId === undefined ? null : v.trackId;
         const same = this._sameAs(r.bytes), id = same || r.id;
         this.store = this.store.filter((c) => c.id !== id);
         this.store.push({ id, bytes: r.bytes, trackId });
@@ -229,7 +258,8 @@ class Media extends EventEmitter {
             this.trackCount++;
             const key = 'mp:' + snap.tkey;
             const c = this.store.filter((x) => x.trackId === key).pop();
-            this.mpv = { tkey: snap.tkey, trackKey: this.trackCount + ':mp', changeAt: t, prevCoverId: before, coverId: c ? c.id : null };
+            this.mpv = { tkey: snap.tkey, trackKey: this.trackCount + ':mp', changeAt: t, prevCoverId: before, coverId: c ? c.id : null,
+                standIn: this.standInAt !== null && t - this.standInAt < STAND_IN_CARRY_MS };
             this.log.info('media: track change #' + this.trackCount + ' (' + snap.instance + ')');
         }
         if (snap && this.expect && snap.playing === !this.expect.paused) this.expect = null;
@@ -241,6 +271,12 @@ class Media extends EventEmitter {
     onPlayerCover(c) {
         if (!c || !c.bytes || !c.bytes.length) return;
         if (c.bytes.length > MAX_COVER_BYTES) { this.counts.tooBig++; return; }
+        if (isStandIn(c.bytes)) {
+            this._standIn(this.now(), c.bytes, 'MediaPlayer');
+            if (this.mpv && this.mpv.tkey === c.tkey) this.mpv.standIn = true;
+            this._changed();
+            return;
+        }
         const same = this._sameAs(c.bytes);
         const t = this.now(), id = same || 'mp' + (++this.mpCovers), head = c.bytes.slice(0, 4);
         this.counts.covers++;
@@ -303,7 +339,8 @@ class Media extends EventEmitter {
         if (el !== null && !paused && from !== null) el += Math.min(Math.max(0, t - from), MP_RUN_MAX_MS);
         if (el !== null && s.totalMs !== null && el > s.totalMs) el = s.totalMs;
         let coverId = v.coverId;
-        if (!coverId && v.prevCoverId && t - v.changeAt < PREV_COVER_MS) coverId = v.prevCoverId;
+        // the old cover: a few seconds after the change; while the car shows its stand-in, until the new cover is there
+        if (!coverId && v.prevCoverId && (v.standIn || t - v.changeAt < PREV_COVER_MS)) coverId = v.prevCoverId;
         const title = s.title, artist = s.artist;
         return {
             source: this.source, iface: this.iface, via: 'MediaPlayer ' + s.instance, controllable: true,
@@ -331,7 +368,7 @@ class Media extends EventEmitter {
             this.trackId = null; this.trackKey = '';
             this.emptySince = null;
             this.elapsed = null; this.total = null; this.progressAt = null; this.lastMoveAt = null;
-            this.coverId = null; this.prevCoverId = null; this.noCover = false;
+            this.coverId = null; this.prevCoverId = null; this.noCover = false; this.standInTrack = null;
             this.log.info('media: nothing playing');
         }
     }
@@ -340,7 +377,7 @@ class Media extends EventEmitter {
         if (!this.hasTrack) return null;
         if (this.coverId) return this.coverId;
         if (this.noCover) return null;
-        if (this.prevCoverId && this.changeAt !== null && t - this.changeAt < PREV_COVER_MS) return this.prevCoverId;
+        if (this.prevCoverId && this.changeAt !== null && (t - this.changeAt < PREV_COVER_MS || this.standInTrack === this.trackKey)) return this.prevCoverId;
         return null;
     }
 
@@ -377,7 +414,7 @@ class Media extends EventEmitter {
             iface: this.iface, source: this.source, via: this.state().via,
             available: !!(this.sub && this.sub.available),
             meta: c.meta, progress: c.progress, chunks: c.chunks, covers: c.covers,
-            tooBig: c.tooBig, rearIgnored: c.rearIgnored,
+            tooBig: c.tooBig, rearIgnored: c.rearIgnored, standIn: c.standIn,
             lastCover: this.lastCover ? { bytes: this.lastCover.bytes, head: this.lastCover.head } : null,
             lastMetaAt: this.lastMetaAt, lastProgressAt: this.lastProgressAt, lastCoverAt: this.lastCoverAt,
         };
@@ -392,4 +429,4 @@ class Media extends EventEmitter {
     }
 }
 
-module.exports = { Media, IFACE, INSTANCE, overlap };
+module.exports = { isStandIn, STAND_IN_BYTES, Media, IFACE, INSTANCE, overlap };

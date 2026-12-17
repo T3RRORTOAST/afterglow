@@ -65,12 +65,6 @@ function condCode(v) {
 }
 const inCar = (code) => code === null || code === undefined || IN_CAR.indexOf(code) >= 0;
 
-/* At a song change the car shows a grey stand-in cover until the new one has come (car test 2026-12-17: 1-3 s, the
-   same grey picture each time). The light must go straight from one cover's colour to the next: a cover without
-   colour that comes while a colour is shown waits GREY_HOLD_MS; a coloured cover within that time wins, and the grey
-   one counts as the stand-in from then on (never shown). Only a grey cover that stays is a real black-and-white one. */
-const GREY_HOLD_MS = 6000;
-
 const hexRgb = (c) => (c ? '#' + c.map((v) => (v & 255).toString(16).padStart(2, '0')).join('').toUpperCase() : '-');
 
 function createAmbient(o) {
@@ -79,8 +73,6 @@ function createAmbient(o) {
     const trace = o.trace || function () {};
     const S = (k, d) => { const v = o.settings.get(k); return v === undefined || v === null || v === '' ? d : v; };
     let cond = null, key = null, last = null, why = 'aus', on = false, lastPlayAt = clock.now(), picked = null;
-    let greyHold = null, shownId = null;                 // { id, since }: a grey cover waiting to prove it is real
-    const standIns = {};                                  // cover id -> true: the grey stand-in of the car
 
     const opts = () => ({ zones: S('ambientZones', 'one'), grey: S('ambientGrey', 'white'),
         speed: S('ambientFade', 'medium'), bright: Number(S('ambientBright', 100)) || 100 });
@@ -114,27 +106,9 @@ function createAmbient(o) {
         const k = e.id + '|' + p.zones + '|' + p.grey + '|' + p.bright;
         if (k === key) return;
         const first = !on;
+        key = k;
         const pal = o.paletteOf(e);
-        const next = AC.pick(pal, { zones: p.zones, grey: p.grey, last: last });
-        if (next.grey && on && e.id !== shownId) {        // (a new cover - a setting changed on the shown one: at once)
-            if (standIns[e.id]) {
-                if (!greyHold || greyHold.id !== e.id) { greyHold = { id: e.id, since: now }; trace('standIn', { cover: String(e.id).slice(0, 24), known: true }); }
-                why = 'aktiv (Platzhalter-Cover: Farbe bleibt)';
-                return;
-            }
-            if (!greyHold || greyHold.id !== e.id) { greyHold = { id: e.id, since: now }; trace('greyWait', { cover: String(e.id).slice(0, 24), palette: pal, waitMs: GREY_HOLD_MS }); }
-            if (now - greyHold.since < GREY_HOLD_MS) { why = 'aktiv (Cover ohne Farbe: wartet, ob das richtige noch kommt)'; return; }
-        } else if (greyHold && !next.grey) {
-            if (!standIns[greyHold.id]) {
-                standIns[greyHold.id] = true;
-                trace('standIn', { cover: String(greyHold.id).slice(0, 24), replacedAfterMs: now - greyHold.since });
-                log.info('ambient: graues Platzhalter-Cover erkannt, wird übersprungen');
-            }
-        }
-        greyHold = null;
-        key = k;                                          // (not while a grey cover waits: it is looked at again)
-        shownId = e.id;
-        picked = next;
+        picked = AC.pick(pal, { zones: p.zones, grey: p.grey, last: last });
         trace('pick', { cover: String(e.id).slice(0, 24), palette: pal, zones: p.zones, grey: p.grey, speed: p.speed, bright: p.bright,
             upper: picked.upper, lower: picked.lower, noColour: picked.grey, first: first, cond: cond });
         if (!picked.upper) { on = true; why = 'Werkfarbe (Cover ohne Farbe)'; o.writer.show(null); return; }
@@ -190,4 +164,4 @@ function createAmbient(o) {
     return { tick, vehicle, rows, release: () => o.writer.release(), stop: () => o.writer.stop(), state: () => ({ on, why, cond, last }) };
 }
 
-module.exports = { createAmbient, condCode, inCar, FADE_MS, fadeMs, NOTHING_MS, GREY_HOLD_MS, hexRgb };
+module.exports = { createAmbient, condCode, inCar, FADE_MS, fadeMs, NOTHING_MS, hexRgb };

@@ -275,35 +275,3 @@ test('ambient: neue Standardwerte erreichen auch Autos mit gespeicherten alten W
     (function walk(o) { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === 'object') { if (o.key) all.push(o); Object.keys(o).forEach((k) => walk(o[k])); } })(spec);
     ['ambientZones', 'ambientFade'].forEach((k) => assert.ok(all.filter((s) => s.key === k)[0].reset >= 1, k));
 });
-
-test('ambient: graues Platzhalter-Cover beim Liedwechsel - direkt von Farbe zu Farbe, nie Weiß dazwischen', () => {
-    let t = 0;
-    const clock = { now: () => t };
-    const shows = [], ev = [];
-    const writer = { show: (f) => shows.push(f), release() {}, stats: () => ({}) };
-    let cur = 'A';
-    const pals = { A: [[200, 30, 40]], B: [[30, 60, 200]], G: [[115, 115, 115], [155, 155, 155]], H: [[20, 20, 20], [230, 230, 230]] };
-    const amb = A.createAmbient({ settings: { get: (k) => ({ ambient: 'bdc' })[k] }, clock, writer,
-        media: { state: () => ({ hasTrack: true, coverId: cur }) }, coverFor: () => ({ id: cur }), paletteOf: (e) => pals[e.id],
-        trace: (e, f) => ev.push(Object.assign({ ev: e }, f)) });
-    const run = (ms) => { for (const end = t + ms; t < end; t += 300) amb.tick(); };
-    run(600);
-    assert.strictEqual(shows.length, 1);
-    // song change: the stand-in for 2.5 s, then the new cover
-    cur = 'G'; run(2500);
-    assert.strictEqual(shows.length, 1, 'the grey stand-in is not shown');
-    cur = 'B'; run(600);
-    assert.strictEqual(shows.length, 2);
-    assert.deepStrictEqual(shows[1].upper, AC.light([30, 60, 200]), 'straight from A to B');
-    assert.ok(ev.some((e) => e.ev === 'standIn' && e.cover === 'G' && e.replacedAfterMs >= 2400));
-    // next change: the known stand-in stays even longer than the wait - the colour stays
-    cur = 'G'; run(10000);
-    assert.strictEqual(shows.length, 2, 'a known stand-in is never shown');
-    // a grey cover that stays (a real black-and-white one) turns white after the wait
-    cur = 'H'; run(A.GREY_HOLD_MS - 600);
-    assert.strictEqual(shows.length, 2);
-    run(1200);
-    assert.strictEqual(shows.length, 3);
-    assert.deepStrictEqual(shows[2].upper, AC.WHITE);
-    // the first cover after switching on is shown at once, grey or not
-});
