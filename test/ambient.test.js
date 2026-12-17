@@ -85,8 +85,8 @@ function rig(opts) {
 }
 const shows = (sim, zone, rgb) => sim.modules().filter((m) => B.zoneOf(m.loc) === zone).every((m) => m.on && String(m.rgb) === String(rgb));
 
-test('ambient: zwei Farben ohne NAD 0 - jedes Modul seine Zone, Wechsel als Welle (jedes Modul genau einmal)', async () => {
-    const { sim, w } = rig({ refuseNad0: true });
+test('ambient: zwei Farben - jedes Modul seine Zone, Wechsel als Welle (jedes Modul genau einmal)', async () => {
+    const { sim, w } = rig();
     w.show({ upper: [254, 0, 0], lower: [254, 254, 254] }, { ms: 0, bright: 90 });
     await until(() => shows(sim, 'upper', [254, 0, 0]) && shows(sim, 'lower', [254, 254, 254]));
     assert.ok(sim.modules().every((m) => m.bright === 90));
@@ -97,29 +97,6 @@ test('ambient: zwei Farben ohne NAD 0 - jedes Modul seine Zone, Wechsel als Well
     const wave = sim.log.slice(n0);
     assert.strictEqual(wave.length, 5, 'only the 5 lines change, once each: ' + wave.length);
     assert.deepStrictEqual(wave.map((x) => x.loc), [0x15, 0x13, 0x17, 0x05, 0x0C]);
-    w.stop();
-});
-
-test('ambient: zwei Farben - Linien per NAD 0 gleichzeitig im Übergang, danach unten Modul für Modul', async () => {
-    const { sim, w } = rig();
-    w.show({ upper: [254, 0, 0], lower: [254, 254, 254] }, { ms: 0 });
-    await until(() => shows(sim, 'upper', [254, 0, 0]) && shows(sim, 'lower', [254, 254, 254]));
-    await wait(20);
-    const n0 = sim.log.length;
-    w.show({ upper: [0, 0, 254], lower: [0, 254, 0] }, { ms: 150 });
-    await until(() => shows(sim, 'upper', [0, 0, 254]) && shows(sim, 'lower', [0, 254, 0]));
-    await wait(20);
-    const after = sim.log.slice(n0);
-    const nad0 = after.filter((x) => x.all), single = after.filter((x) => !x.all);
-    assert.ok(nad0.length >= 2 * 12, 'the lines fade in steps, a whole bus at once: ' + nad0.length);
-    const lastAll = after.map((x) => x.all).lastIndexOf(true);
-    assert.ok(single.length === 7 && after.indexOf(single[0]) > lastAll, 'then the 7 below, one each, after the fade');
-    assert.ok(single.every((x) => B.zoneOf(x.loc) === 'lower' && String(x.rgb) === '0,254,0'));
-    // a step reaches every line of a bus with one write: lines on one bus never differ
-    const steps = {};
-    nad0.forEach((x) => { (steps[x.at + x.bus] = steps[x.at + x.bus] || new Set()).add(String(x.rgb)); });
-    assert.ok(Object.keys(steps).every((k) => steps[k].size === 1));
-    assert.strictEqual(w.stats().nad0, 'genutzt');
     w.stop();
 });
 
@@ -217,9 +194,7 @@ test('ambient: Fahrzeugzustand lesen', () => {
     assert.strictEqual(A.condCode({ conditionVehicle: 'WOHNEN' }), 5);
     assert.strictEqual(A.inCar(null), true);
     assert.strictEqual(A.inCar(2), false);
-    assert.strictEqual(A.fadeMs('fast', { upper: [1, 2, 3], lower: [3, 2, 1] }, false), 0, 'two colours, NAD 0 refused: the wave');
-    assert.strictEqual(A.fadeMs('fast', { upper: [1, 2, 3], lower: [3, 2, 1] }, true), 2500, 'two colours with NAD 0: the lines fade');
-    assert.strictEqual(A.fadeMs('medium', { upper: [1, 2, 3], lower: [3, 2, 1] }, true), 6000);
+    assert.strictEqual(A.fadeMs('fast', { upper: [1, 2, 3], lower: [3, 2, 1] }), 0, 'two colours: the wave');
     assert.strictEqual(A.fadeMs('fast', { upper: [1, 2, 3], lower: [1, 2, 3] }), 2500);
 });
 
@@ -299,4 +274,36 @@ test('ambient: neue Standardwerte erreichen auch Autos mit gespeicherten alten W
     const all = [];
     (function walk(o) { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === 'object') { if (o.key) all.push(o); Object.keys(o).forEach((k) => walk(o[k])); } })(spec);
     ['ambientZones', 'ambientFade'].forEach((k) => assert.ok(all.filter((s) => s.key === k)[0].reset >= 1, k));
+});
+
+test('ambient: graues Platzhalter-Cover beim Liedwechsel - direkt von Farbe zu Farbe, nie Weiß dazwischen', () => {
+    let t = 0;
+    const clock = { now: () => t };
+    const shows = [], ev = [];
+    const writer = { show: (f) => shows.push(f), release() {}, stats: () => ({}) };
+    let cur = 'A';
+    const pals = { A: [[200, 30, 40]], B: [[30, 60, 200]], G: [[115, 115, 115], [155, 155, 155]], H: [[20, 20, 20], [230, 230, 230]] };
+    const amb = A.createAmbient({ settings: { get: (k) => ({ ambient: 'bdc' })[k] }, clock, writer,
+        media: { state: () => ({ hasTrack: true, coverId: cur }) }, coverFor: () => ({ id: cur }), paletteOf: (e) => pals[e.id],
+        trace: (e, f) => ev.push(Object.assign({ ev: e }, f)) });
+    const run = (ms) => { for (const end = t + ms; t < end; t += 300) amb.tick(); };
+    run(600);
+    assert.strictEqual(shows.length, 1);
+    // song change: the stand-in for 2.5 s, then the new cover
+    cur = 'G'; run(2500);
+    assert.strictEqual(shows.length, 1, 'the grey stand-in is not shown');
+    cur = 'B'; run(600);
+    assert.strictEqual(shows.length, 2);
+    assert.deepStrictEqual(shows[1].upper, AC.light([30, 60, 200]), 'straight from A to B');
+    assert.ok(ev.some((e) => e.ev === 'standIn' && e.cover === 'G' && e.replacedAfterMs >= 2400));
+    // next change: the known stand-in stays even longer than the wait - the colour stays
+    cur = 'G'; run(10000);
+    assert.strictEqual(shows.length, 2, 'a known stand-in is never shown');
+    // a grey cover that stays (a real black-and-white one) turns white after the wait
+    cur = 'H'; run(A.GREY_HOLD_MS - 600);
+    assert.strictEqual(shows.length, 2);
+    run(1200);
+    assert.strictEqual(shows.length, 3);
+    assert.deepStrictEqual(shows[2].upper, AC.WHITE);
+    // the first cover after switching on is shown at once, grey or not
 });

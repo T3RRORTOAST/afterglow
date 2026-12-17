@@ -29,13 +29,8 @@ const AC = require('./ambient_color');
  *   one colour:  a real fade over 2.5 s, one write per bus (NAD 0) a step: ~6 steps over the whole cabin at once
  * "medium" and "soft" fade over 6 or 12 s, each module at the colour of the moment its write goes out.
  */
-/* The lines fade per bus at once (NAD 0), also with two colours; the zone below follows afterwards. Only a BDC that
-   refuses NAD 0 (nad0 false) makes two colours go module by module: then "fast" is the wave (0 = no fade). */
 const FADE_MS = { fast: { two: 0, one: 2500 }, medium: { two: 6000, one: 6000 }, soft: { two: 12000, one: 12000 } };
-const fadeMs = (speed, frame, nad0) => {
-    const f = FADE_MS[speed] || FADE_MS.medium;
-    return String(frame.upper) === String(frame.lower) || nad0 !== false ? f.one : f.two;
-};
+const fadeMs = (speed, frame) => { const f = FADE_MS[speed] || FADE_MS.fast; return String(frame.upper) === String(frame.lower) ? f.one : f.two; };
 const NOTHING_MS = 30000;
 
 /* VehicleCondition (as gs_ambient comfort.js): in the car 5 WOHNEN, 7 PRUEFEN, 8 FAHRBEREITSCHAFT_HERSTELLEN,
@@ -70,6 +65,12 @@ function condCode(v) {
 }
 const inCar = (code) => code === null || code === undefined || IN_CAR.indexOf(code) >= 0;
 
+/* At a song change the car shows a grey stand-in cover until the new one has come (car test 2026-12-17: 1-3 s, the
+   same grey picture each time). The light must go straight from one cover's colour to the next: a cover without
+   colour that comes while a colour is shown waits GREY_HOLD_MS; a coloured cover within that time wins, and the grey
+   one counts as the stand-in from then on (never shown). Only a grey cover that stays is a real black-and-white one. */
+const GREY_HOLD_MS = 6000;
+
 const hexRgb = (c) => (c ? '#' + c.map((v) => (v & 255).toString(16).padStart(2, '0')).join('').toUpperCase() : '-');
 
 function createAmbient(o) {
@@ -78,6 +79,8 @@ function createAmbient(o) {
     const trace = o.trace || function () {};
     const S = (k, d) => { const v = o.settings.get(k); return v === undefined || v === null || v === '' ? d : v; };
     let cond = null, key = null, last = null, why = 'aus', on = false, lastPlayAt = clock.now(), picked = null;
+    let greyHold = null, shownId = null;                 // { id, since }: a grey cover waiting to prove it is real
+    const standIns = {};                                  // cover id -> true: the grey stand-in of the car
 
     const opts = () => ({ zones: S('ambientZones', 'one'), grey: S('ambientGrey', 'white'),
         speed: S('ambientFade', 'medium'), bright: Number(S('ambientBright', 100)) || 100 });
@@ -111,16 +114,34 @@ function createAmbient(o) {
         const k = e.id + '|' + p.zones + '|' + p.grey + '|' + p.bright;
         if (k === key) return;
         const first = !on;
-        key = k;
         const pal = o.paletteOf(e);
-        picked = AC.pick(pal, { zones: p.zones, grey: p.grey, last: last });
+        const next = AC.pick(pal, { zones: p.zones, grey: p.grey, last: last });
+        if (next.grey && on && e.id !== shownId) {        // (a new cover - a setting changed on the shown one: at once)
+            if (standIns[e.id]) {
+                if (!greyHold || greyHold.id !== e.id) { greyHold = { id: e.id, since: now }; trace('standIn', { cover: String(e.id).slice(0, 24), known: true }); }
+                why = 'aktiv (Platzhalter-Cover: Farbe bleibt)';
+                return;
+            }
+            if (!greyHold || greyHold.id !== e.id) { greyHold = { id: e.id, since: now }; trace('greyWait', { cover: String(e.id).slice(0, 24), palette: pal, waitMs: GREY_HOLD_MS }); }
+            if (now - greyHold.since < GREY_HOLD_MS) { why = 'aktiv (Cover ohne Farbe: wartet, ob das richtige noch kommt)'; return; }
+        } else if (greyHold && !next.grey) {
+            if (!standIns[greyHold.id]) {
+                standIns[greyHold.id] = true;
+                trace('standIn', { cover: String(greyHold.id).slice(0, 24), replacedAfterMs: now - greyHold.since });
+                log.info('ambient: graues Platzhalter-Cover erkannt, wird übersprungen');
+            }
+        }
+        greyHold = null;
+        key = k;                                          // (not while a grey cover waits: it is looked at again)
+        shownId = e.id;
+        picked = next;
         trace('pick', { cover: String(e.id).slice(0, 24), palette: pal, zones: p.zones, grey: p.grey, speed: p.speed, bright: p.bright,
             upper: picked.upper, lower: picked.lower, noColour: picked.grey, first: first, cond: cond });
         if (!picked.upper) { on = true; why = 'Werkfarbe (Cover ohne Farbe)'; o.writer.show(null); return; }
         last = { upper: picked.upper, lower: picked.lower };
         on = true;
         why = picked.grey ? 'aktiv (Cover ohne Farbe: ' + ({ white: 'Weiß', keep: 'Farbe behalten' }[p.grey] || p.grey) + ')' : 'aktiv';
-        const ms = first ? 0 : fadeMs(p.speed, last, o.writer.nad0Ok ? o.writer.nad0Ok() : false);
+        const ms = first ? 0 : fadeMs(p.speed, last);
         o.writer.show(last, { ms: ms, bright: p.bright, retry: true });
         log.info('ambient: Linien ' + hexRgb(last.upper) + ', unten ' + hexRgb(last.lower) + (picked.grey ? ' (Cover ohne Farbe)' : '')
             + (first ? '' : ', Übergang ' + (ms ? ms + ' ms' : 'Welle')));
@@ -169,4 +190,4 @@ function createAmbient(o) {
     return { tick, vehicle, rows, release: () => o.writer.release(), stop: () => o.writer.stop(), state: () => ({ on, why, cond, last }) };
 }
 
-module.exports = { createAmbient, condCode, inCar, FADE_MS, fadeMs, NOTHING_MS, hexRgb };
+module.exports = { createAmbient, condCode, inCar, FADE_MS, fadeMs, NOTHING_MS, GREY_HOLD_MS, hexRgb };

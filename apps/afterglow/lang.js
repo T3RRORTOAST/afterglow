@@ -101,7 +101,7 @@ const DE = {
     'Lines in the cover colour, footwell white': 'Linien in Cover-Farbe, Fußraum weiß',
     'One colour everywhere': 'Eine Farbe überall',
     'Change at a new song': 'Wechsel beim nächsten Lied',
-    'Fast (~2.5 s)': 'Schnell (ca. 2,5 s)',
+    'Fast (wave, ~2.5 s)': 'Schnell (Welle, ca. 2,5 s)',
     'Medium (~6 s)': 'Mittel (ca. 6 s)',
     'Gentle (~12 s)': 'Sanft (ca. 12 s)',
     'Black-and-white cover': 'Schwarz-Weiß-Cover',
