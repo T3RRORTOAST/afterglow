@@ -2,14 +2,17 @@
 
 Stand 2026-12-17 · Ziel-Version 1.0.0 · Branch `beta`
 
-> **Entwurf angepasst (2026-12-17, nach dem Emulator-Test), der Code geht vor:** Die Ansicht nutzt die **originale
-> Kopfzeile der HMI**, unverändert und bedienbar (Home, App-Name, Statussymbole, Runterwischen). Afterglow zeichnet dort
-> nichts: Der 80-px-Streifen bleibt durchsichtig, und es wird kein Touch darin beansprucht (`display.setTopFree`). Es gibt
-> keinen eigenen Titel und kein Zahnrad mehr. Die **Einstellungen öffnet ein Tipp aufs Cover**, nur in dieser Ansicht. Die
-> **Diagnose** öffnet ein langes Drücken des Controllers. Die **Kurztour** wird je Ansicht gemerkt (`tourSeen`,
-> `tourOemSeen`): Beim Umstellen auf diese Ansicht kommt sie einmal und zeigt aufs Cover; im Vollbild zeigt sie wie
-> bisher in die Ecken. Die Abschnitte unten zur eigenen Kopfzeile, zur durchsichtigen Statusecke und zum Zahnrad sind
-> damit überholt und müssen bei Gelegenheit nachgezogen werden.
+> **Entwurf angepasst (2026-12-17, nach zwei Tests im Auto), der Code geht vor:** Die Ansicht trägt oben die
+> **Kopfzeile des Kits**, wie die Kit-Apps (Warm-Up): links Home (HMI), dann „Afterglow“, die Tabs **Player** und
+> **Einstellungen** und bei der Demo ein DEMO-Schild, alles im Schwarz der HMI-Leiste. Rechts daneben bleibt die
+> Statusecke der HMI durchsichtig und unbeansprucht (Symbole, Uhr, Runterziehen). Umgesetzt über `display.setHeader`
+> (Kit-Patch, `kit/PATCHES-np.md`). Die **Einstellungen** öffnet der Tab (oder der Controller nach oben); das Cover
+> ist kein Ziel. Die **Diagnose** öffnet der lange Controller-Druck. Die **Kurztour** wird je Ansicht gemerkt
+> (`tourSeen`, `tourOemSeen`): Nach dem Umstellen auf diese Ansicht kommt sie einmal und zeigt mit einem Pfeil auf den
+> Tab Einstellungen; im Vollbild zeigt sie wie bisher in die Ecken. Verworfen: die ganz durchsichtige Leiste mit der
+> originalen HMI-Kopfzeile (im Auto ein weißer Streifen, beim Runterziehen schwarz mit Strichen). Die Abschnitte unten
+> zur eigenen Kopfzeile, zur Statusecke und zum Zahnrad sind damit überholt und müssen bei Gelegenheit nachgezogen
+> werden.
 
 ## Ziel
 

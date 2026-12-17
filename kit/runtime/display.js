@@ -100,7 +100,7 @@ class Display {
         this.place = null;
         this.frames = 0; this.jsMs = 0; this.statT = Date.now();
         this.sheet = null;                           // sheet.js page drawn over the app's (openSheet)
-        this.topFree = 0;                            // screen rows on top left to the HMI (setTopFree)
+        this.header = null;                          // the kit's header over a "chrome": false page (setHeader)
         this.ccuLast = null;                         // last controller state (knob counter, press, push)
         this.ownHidden = new Set();                  // more bar buttons left out where the kit runs the screen (hideButton)
         G.onConfirm(() => { this.lastWords = null; this.tickHandlers.forEach((fn) => fn()); });   // a reset asks / runs out
@@ -228,6 +228,9 @@ class Display {
     hasSettings() { return !!(this.screen && (this.screen.buttons || []).some((b) => b[0] === 'BTN_SETTINGS')); }
     /** The header's tabs: the app's, then Settings. { tabs, sel, badges, settings: index or -1 } */
     _tabList() {
+        // setHeader's tabs, its settings tab among them (now-playing patch)
+        const h = this.header;
+        if (h) return { tabs: h.tabs || [], sel: this.sheet && this.sheet.settings ? h.settings : this.sheet ? -1 : h.sel, badges: h.badges || [], settings: h.settings != null ? h.settings : -1 };
         const base = this.tabInfo || { tabs: [], sel: -1, badges: [] };
         const tabs = (base.tabs || []).slice();
         const settings = this.own() && this.hasSettings() ? tabs.push('Settings') - 1 : -1;
@@ -237,6 +240,14 @@ class Display {
     /** Open header tab i: the app's page, or the settings (Settings tab). */
     _openTab(i) {
         const tl = this._tabList();
+        // setHeader: every tab is the app's (ctx.onTab), the settings tab too; another tab closes a sheet (now-playing patch)
+        if (this.header) {
+            if (i === tl.settings && this.sheet && this.sheet.settings) return;
+            const shut = i !== tl.settings && !!this.sheet;
+            if (shut) this.closeSheet();
+            if (this.onTab) try { Promise.resolve(this.onTab(i, shut)).catch((e) => this.log.error('tab', e)); } catch (e) { this.log.error('tab', e); }
+            return;
+        }
         if (i === tl.settings) { if (!(this.sheet && this.sheet.settings)) this._click('BTN_SETTINGS'); return; }
         const closed = !!this.sheet;
         this.closeSheet();
@@ -425,9 +436,9 @@ class Display {
      */
     _touch(phase, x, y) {
         const inside = (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
-        // a gesture that begins in the strip left to the HMI (setTopFree) is the HMI's, all of it: the car's renderer
-        // never sends one (not claimed); a renderer or emulator that does is ignored here too (now-playing patch)
-        if (phase === 1) this.freeGesture = !!(this.topFree && this.own() && y * this.place.scale + this.place.oy < this.topFree);
+        // a gesture that begins in the HMI's status corner beside the header (setHeader) is the HMI's, all of it (its
+        // pull-down): the car's renderer never sends one (not claimed); one that does is ignored here too (now-playing patch)
+        if (phase === 1) this.freeGesture = !!(this.header && this.own() && y * this.place.scale + this.place.oy < FULL.headH && x * this.place.scale + this.place.ox >= this.headEnd);
         if (this.freeGesture) { if (phase === 3) this.freeGesture = false; return; }
         // the app takes a gesture (ctx.onTouch returned true on its down): all its phases go there (now-playing patch)
         if (this.own() && this.onTouch && !this.sheet && (phase === 1 || this.appGesture)) {
@@ -509,11 +520,11 @@ class Display {
             // (no header - "chrome": false - no empty rect for it)
             // a sheet open: the HMI's back arrow column too, below its header strip (home stays the HMI's) - a tap
             // there goes back in the sheet instead of leaving the app (now-playing patch)
-            // a strip on top left to the HMI (setTopFree: its own, original header over a "chrome": false screen):
-            // nothing claimed there, its taps and swipes go to the HMI (now-playing patch)
-            const back = this.sheet ? [{ x: 0, y: Math.max(HMI.backTop, this.topFree), w: hx, h: pl.h - Math.max(HMI.backTop, this.topFree) }] : [];
-            const top = Math.max(this.headH(), this.topFree);
-            this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: this.headH() }, { x: hx, y: top, w: W - hx, h: pl.h - top }].concat(back)
+            // the kit's header over a "chrome": false page (setHeader): its name and tabs claimed, the status corner
+            // beside it not - its taps and the pull-down go to the HMI (now-playing patch)
+            const hh = this.header ? FULL.headH : this.headH();
+            const back = this.sheet ? [{ x: 0, y: Math.max(HMI.backTop, hh), w: hx, h: pl.h - Math.max(HMI.backTop, hh) }] : [];
+            this.gpu.claim([{ x: hx, y: 0, w: this.headEnd - hx, h: hh }, { x: hx, y: hh, w: W - hx, h: pl.h - hh }].concat(back)
                 .filter((q) => q.w > 0 && q.h > 0).map(logical));
             return;
         }
@@ -708,10 +719,14 @@ class Display {
                     reaches: r.extraUsed,
                 };
                 out = this._compose();
-            } else { this.app = null; this._reach(r.extraUsed); }
+            } else {
+                this.app = null; this._reach(r.extraUsed);
+                // the kit's header over the app's own page (setHeader), appended to its frame (now-playing patch)
+                if (this.header && this.place.full) this._drawChrome(r, FULL.headH);
+            }
             this._send(name, out, softImage, false);
             if (this.place.full && r.chrome) this._claimTabs(this.chromeRec.tabRects, null);
-            else if (this.own()) this._claimTabs(null, null);
+            else if (this.own()) this._claimTabs(this.header && this.place.full ? this.chromeRec.tabRects : null, null);
             else this._claimTabs(r.tabRects, r);
             // the HMI's own image under the renderer's surface: a plain background, once
             const t = this.theme();
@@ -827,7 +842,7 @@ class Display {
      * Full-screen layout: header, slim bar and the see-through status corner, appended to the
      * frame in the surface's own pixels (xf). Software playback skips this part.
      */
-    _drawChrome(r) {
+    _drawChrome(r, colH) {
         const pl = this.place, t = this.theme(), W = pl.w, H = pl.h;
         const c = this.chromeRec || (this.chromeRec = new Recorder(W, H));
         c.reset();
@@ -846,7 +861,8 @@ class Display {
         const ft = this.focusTab != null && (!this.sheet || this.sheetHead) && (c.tabRects || []).find((q) => q.i === this.focusTab);
         if (ft) c.strokeRoundRect(ft.x + 4, ft.y + 10, ft.w - 8, ft.h - 20, 10, 2, t.sel || t.accent);
         // the page button (or row) the controller is on, and one just pressed
-        const k = pl.scale, onPage = (key) => !this.sheet && key && (this.pageTargets || []).find((q) => 'tgt:' + q.key === key);
+        // (setHeader's page - colH - marks its own focus and presses: none here, now-playing patch)
+        const k = pl.scale, onPage = (key) => !colH && !this.sheet && key && (this.pageTargets || []).find((q) => 'tgt:' + q.key === key);
         const pt = onPage(this.focusKey), pp = Date.now() - this.pressedT < 300 && onPage(this.pressed);
         if (pp) c.roundRect(pp.x * k + pl.ox, pp.y * k + pl.oy, pp.w * k, pp.h * k, (pp.r != null ? pp.r : pp.h / 2) * k, G.withAlpha(t.sel || t.accent, 0.35));
         // the controller on a page that scrolls: a frame round the page; on a list (cv.scroll = { y, bar }) its
@@ -868,7 +884,8 @@ class Display {
         // the column under them is covered, so the HMI's own bar doesn't show at the bottom left, nor the
         // mark the HMI draws above it when its bar is wider than the screen (eDrive's "Reset drive totals")
         c.clip(sx, 0, W - sx, HMI.status.h).clear(0).noclip();
-        if (hx > 0) c.clip(0, 0, hx, HMI.colEnd - pl.y).clear(0).noclip();
+        // (colH: only so far down - setHeader's page keeps the column below the header, now-playing patch)
+        if (hx > 0) c.clip(0, 0, hx, (colH || HMI.colEnd) - pl.y).clear(0).noclip();
         drawCredit(c, W - 18, FULL.headH + 17);
         r.xf(1, 0, 0).append(c).xf();
     }
@@ -914,9 +931,12 @@ class Display {
     }
     /** Header height: 0 for "chrome": false (the app draws the whole screen itself, e.g. a game). */
     headH() { return this.screen && this.screen.chrome === false ? 0 : FULL.headH; }
-    /** Leave the top px screen rows to the HMI: no touch claimed there (its own header over a "chrome": false
-     *  screen; the app keeps them see-through). 0: all of it the app's again. (now-playing patch) */
-    setTopFree(px) { this.topFree = Math.max(0, Number(px) || 0); }
+    /** The kit's full-screen header over a "chrome": false page, as over its own pages: the app's name, tabs and badges
+     *  in the HMI's strip, the HMI's status corner beside it see-through and not claimed (its pull-down), home showing.
+     *  h = { tabs: [names], sel, settings: index of the settings tab (lit while a settings sheet is open), badges:
+     *  [{ text, color }] }; a tap on a tab calls ctx.onTab(i, closedSheet). The app draws its page below FULL.headH
+     *  itself. null: none (all of the screen the app's). (now-playing patch) */
+    setHeader(h) { this.header = h || null; }
 
     /**
      * The HMI's bar buttons in screen pixels, unscrolled: [{ id, label, x, w }]. Where the kit runs

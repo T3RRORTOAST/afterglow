@@ -1,24 +1,21 @@
 'use strict';
 /**
  * view.js - the page's two views (setting "view"; docs/superpowers/specs/2026-12-17-afterglow-oem-view-design.md,
- * changed the same day: the HMI's own header instead of a drawn one):
+ * changed since: see the note at its top):
  *   full  (the default) the page over the whole screen, as up to 0.9
- *   oem   "with status bar": the HMI's own, original header strip on top - home, the screen's title, the status
- *         icons, all of it the HMI's and working as in BMW's own apps - and the page below it. The app draws nothing
- *         there: the strip is cleared see-through over the whole width and the app claims no touch in it
- *         (display.js setTopFree), so taps and swipes there go to the HMI.
+ *   oem   "with status bar": the kit's header on top, as in the kit's own apps (Warm-Up) - the app's name and the tabs
+ *         Player and Settings in the HMI's black strip, the HMI's status corner beside it see-through and the HMI's
+ *         (its pull-down), home top left the HMI's - and the page below it. main.js asks the kit for it
+ *         (display.setHeader); the kit draws it over the frame and claims only its name and tabs.
  *
  *   mode(v)              -> 'oem' | 'full' (anything else: 'full')
  *   rect(mode, w, h)     -> { x, y, w, h }: where the page goes on a w x h screen (screen px)
- *   clearHeader(rec, w)  the header strip (screen px, w x HEAD_H) made see-through in rec: a CLEAR inside a CLIP
- *                        (the kit's own way for the status corner, display.js _drawChrome). The software path
- *                        (record.js play) ignores clip: there it would clear all - that path never has the view.
  *
  * Measures from kit/runtime/display.js (HMI, FULL) and the KB (RENDERING_IDRIVE7_RENDERD.md §6.1: touch_area
- * 84,0,1836,720). What the HMI shows in the strip over a "chrome": false screen is still to be seen in the car.
+ * 84,0,1836,720).
  */
 
-const HEAD_H = 80;          // the HMI's header strip (display.js FULL.headH)
+const HEAD_H = 80;          // the header strip (display.js FULL.headH)
 const TOUCH_X = 84;         // left of this a tap always goes to the HMI (home, back)
 
 function mode(v) { return v === 'oem' ? 'oem' : 'full'; }
@@ -27,8 +24,4 @@ function rect(m, w, h) {
     return mode(m) === 'oem' ? { x: 0, y: HEAD_H, w, h: h - HEAD_H } : { x: 0, y: 0, w, h };
 }
 
-function clearHeader(rec, w) {
-    return rec.clip(0, 0, w, HEAD_H).clear(0).noclip();
-}
-
-module.exports = { mode, rect, clearHeader, HEAD_H, TOUCH_X };
+module.exports = { mode, rect, HEAD_H, TOUCH_X };

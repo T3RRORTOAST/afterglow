@@ -11,9 +11,9 @@
  *                                              the full screen); opts.col: how wide the HMI's column is (px of the
  *                                              full screen). The rects are where a tap goes: the two corners
  *                                              (L.gear, L.diag: the marks lie inside them) and "Got it".
- *                                              opts.view 'oem' (view.js, under the HMI's own header): no corners -
- *                                              the cover is the settings (ringed, gear: its rect, player.js
- *                                              coverRect), the diagnosis as words only; diag null.
+ *                                              opts.view 'oem' (view.js, under the kit's header): no corners - an
+ *                                              arrow up to the header's Settings tab (opts.tabX), the diagnosis as
+ *                                              words only; gear and diag null.
  *
  * Static, as the page: nothing moves. Under it the page without its text and buttons (main.js: L.show all off),
  * only the scene and the cover, nearly hidden by the shade. main.js shows it once (hidden setting "tourSeen") and
@@ -41,7 +41,7 @@ const WORDS = {
     tap: 'Tap here',
     gearHow: 'or push the controller up',
     diagHow: 'or hold the controller for 1 s',
-    tapCover: 'Tap the cover',
+    tapTab: 'Tap Settings above',
     diagHold: 'Hold the controller for 1 s',
     subOem: 'Where the settings and the diagnosis are',
     ok: 'Got it',
@@ -118,26 +118,21 @@ function middle(rec, L, sub) {
 }
 
 /**
- * The view under the HMI's own header (view.js): rec and L are the page below it (the header stays the HMI's,
- * untouched). The settings are the cover: a ring round it (player.js coverRect, cut to the page) and its words
- * beside it, on the side with room. The diagnosis has no corner: only its words, top right (top left when the
- * cover is on the right). Targets: the cover (gear) and "Got it".
+ * The view with the header (view.js; the kit draws it over the frame: name, Player, Settings): rec and L are the page
+ * below it. The settings are the header's Settings tab right above (opts.tabX: its middle, screen px): an arrow up to
+ * it and its words. The diagnosis has no corner there: only its words, top right. No targets but "Got it" (the tab is
+ * the kit's: a tap on it is ctx.onTab).
  */
 function drawOem(rec, L, opts) {
-    const k = L.k, w = L.w, h = L.h, m = 36 * k, col = opts.col || 0;
-    rec.fillRect(0, 0, w, h, SHADE);
-    const c = require('./player').coverRect(L);
-    if (!c) return { gear: null, diag: null, ok: middle(rec, L, WORDS.subOem) };
-    const p = 10 * k, rx = Math.max(0, c.x - p), ry = Math.max(0, c.y - p);
-    const rw = Math.min(w, c.x + c.w + p) - rx, rh = Math.min(h, c.y + c.h + p) - ry;
-    rec.strokeRoundRect(rx, ry, rw, rh, c.r != null ? Math.min(rw, rh) / 2 : 18 * k, 4 * k, MARK_EDGE);
-    const left = c.x + c.w / 2 <= w / 2, ly = Math.max(c.y, 0) + 70 * k;
-    if (left) label(rec, Math.max(c.x + c.w + 48 * k, col + m), ly, k, WORDS.gear, WORDS.gearHow, null, WORDS.tapCover);
-    else label(rec, c.x - 48 * k, ly, k, WORDS.gear, WORDS.gearHow, 'right', WORDS.tapCover);
-    const dx = left ? w - m : col + m, da = left ? 'right' : null;
-    txt(rec, WORDS.diag, dx, 120 * k, 40 * k, WHITE, 'np_bold', da);
-    txt(rec, WORDS.diagHold, dx, 164 * k, 26 * k, SOFT, 'np_label', da);
-    return { gear: c, diag: null, ok: middle(rec, L, WORDS.subOem) };
+    const k = L.k, w = L.w, m = 36 * k, col = opts.col || 0;
+    rec.fillRect(0, 0, w, L.h, SHADE);
+    const gx = Math.max(opts.tabX || 0, col + m);
+    rec.line(gx, 8 * k, gx, 64 * k, 3 * k, WHITE);
+    rec.polyline([[gx - 14 * k, 24 * k], [gx, 8 * k], [gx + 14 * k, 24 * k]], 3 * k, WHITE);
+    label(rec, Math.max(gx - 24 * k, col + m), 120 * k, k, WORDS.gear, WORDS.gearHow, null, WORDS.tapTab);
+    txt(rec, WORDS.diag, w - m, 120 * k, 40 * k, WHITE, 'np_bold', 'right');
+    txt(rec, WORDS.diagHold, w - m, 164 * k, 26 * k, SOFT, 'np_label', 'right');
+    return { gear: null, diag: null, ok: middle(rec, L, WORDS.subOem) };
 }
 
 function draw(rec, L, opts) {

@@ -5,6 +5,8 @@ const view = app('view');
 const P = app('player');
 const { Recorder, setImage, play } = kit('record');
 const { Canvas } = kit('canvas');
+const G = kit('gauges');
+const themes = kit('themes');
 
 /** a recorder that also notes each call: [name, ...args] */
 function spy(w, h) {
@@ -25,11 +27,9 @@ test('view: Vollbild als Rückfall, Inhalt unter der Kopfzeile', () => {
     assert.deepStrictEqual(view.rect('nonsense', 1920, 720), { x: 0, y: 0, w: 1920, h: 720 });
 });
 
-test('view: die Kopfzeile der HMI - Afterglow macht den Streifen nur durchsichtig, zeichnet nichts hinein', () => {
-    const r = spy();
-    view.clearHeader(r, 1920);
-    assert.deepStrictEqual(r.ops, [['clip', 0, 0, 1920, view.HEAD_H], ['clear', 0], ['noclip']]);
-    assert.strictEqual(view.drawHeader, undefined, 'no drawn header any more');
+test('view: keine eigene Kopfzeile mehr in der App (die des Kits, display.setHeader)', () => {
+    assert.strictEqual(view.drawHeader, undefined);
+    assert.strictEqual(view.clearHeader, undefined);
 });
 
 const solid = (w, h, rgb) => { const d = new Uint8Array(w * h * 4); for (let i = 0; i < d.length; i += 4) { d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = 255; } return d; };
@@ -45,7 +45,7 @@ function scene(w, h, rgb, C, lift) {
     return d;
 }
 
-test('view: Vorschauen unter der Kopfzeile der HMI, wach, ruhend und nachts (die Kopfzeile nachgezeichnet)', () => {
+test('view: Vorschauen mit der Kopfzeile des Kits, wach, ruhend und nachts (die Statusecke der HMI nachgezeichnet)', () => {
     const night = require('../apps/afterglow/night.js');
     const R = view.rect('oem', 1920, 720);
     const A = P.layout(R.w, R.h, false, { corners: false });
@@ -66,16 +66,20 @@ test('view: Vorschauen unter der Kopfzeile der HMI, wach, ruhend und nachts (die
     ];
     for (const [name, idle, L, ids] of shots) {
         const shot = new Canvas(1920, 720).clear([0, 0, 0, 255]);
-        // the HMI's own header (home, the app's name, status icons): the car's draws it, faked here for the picture
-        shot.fillRect(0, 0, 1920, view.HEAD_H, [12, 14, 18, 255]);
-        shot.text('\u2302', 42, 54, 36, [255, 255, 255, 255], { font: 'label', literal: true, align: 'center' });
-        shot.text('Afterglow', 100, 52, 30, [255, 255, 255, 255], { font: 'label', literal: true });
+        // the kit's header, as display.js _drawChrome draws it (G.header, compact, in the HMI's black), the HMI's status
+        // corner faked beside it for the picture
+        const head = new Recorder(1920, view.HEAD_H);
+        const end = G.header(head, Object.assign({}, themes.theme(), { bg: '#000000' }), 84, 0, 1340 - 84, view.HEAD_H, 'Afterglow',
+            ['Player', 'Einstellungen'], 0, [{ text: 'DEMO', color: 'warn' }], true, true);
+        head.fillRect(end, 0, 1920 - end, view.HEAD_H, '#000000');
+        head.fillRect(end, view.HEAD_H - 2, 1920 - end, 2, G.withAlpha('#ffffff', 0.22));
+        const hc = new Canvas(1920, view.HEAD_H); play(head.words(), hc); shot.blit(hc, 0, 0);
         shot.text('12:34', 1880, 52, 32, [255, 255, 255, 255], { font: 'label', literal: true, align: 'right' });
         shot.text('LTE   BT', 1720, 50, 24, [190, 190, 190, 255], { font: 'label', literal: true, align: 'right' });
         const body = new Recorder(R.w, R.h);
         P.draw(body, L, model, { idle, xfade: null, animating: false }, ids, {});
         const bc = new Canvas(R.w, R.h); play(body.words(), bc); shot.blit(bc, R.x, R.y);
-        assert.ok(body.targets.some((t) => t.key === 'settings' && Math.abs(t.x - L.cover.x) < 1), 'the cover opens the settings');
+        assert.ok(!body.targets.some((t) => t.key === 'settings'), 'the settings: the header\'s tab, not the page');
         writePreview(name, shot);
     }
 });

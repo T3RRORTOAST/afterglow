@@ -362,27 +362,46 @@ test('display: Kit führt den Bildschirm - Ansprüche ohne leere Kopfzeile, Cont
         claims.length = 0;
         d._claimTabs(null, null);
         assert.ok(!claims[0].map(scr).some((q) => Math.round(q.x) === 0), 'without a sheet the column is the HMI\'s');
-        // a strip on top left to the HMI (setTopFree: its own header over the page, now-playing patch): not claimed,
-        // a gesture beginning there not the app's, also over a sheet
-        d.setTopFree(80);
+        // the kit's header over a "chrome": false page (setHeader, now-playing patch): drawn over the app's frame, its
+        // name and tabs claimed, the HMI's status corner beside it not (its pull-down), a tab tap to ctx.onTab
+        const tabbed = [];
+        d.onTab = (i, shut) => tabbed.push([i, shut]);
+        d.setHeader({ tabs: ['Player', 'Einstellungen'], sel: 0, settings: 1, badges: [] });
         claims.length = 0;
-        d._claimTabs(null, null);
-        assert.ok(claims[0].map(scr).every((q) => q.y >= 79.5), 'nothing claimed in the strip: ' + JSON.stringify(claims[0].map(scr)));
-        assert.ok(claims[0].map(scr).some((q) => Math.round(q.y) === 80), 'the page from y 80');
-        taps.length = 0; ran.length = 0;
-        const ty = (40 - pl.oy) / pl.scale;
-        d._touch(1, 400, ty); d._touch(2, 400, 300); d._touch(3, 400, 300);
-        d._touch(1, 140, 140); d._touch(3, 141, 141);
+        const f = d.canvas(pl.w, pl.h);
+        assert.strictEqual(f.chrome, null, 'the app\'s own frame stays its own (no copy per frame)');
+        f.fillRect(0, 0, pl.w, pl.h, '#203040');
+        await d.present('PLAYER', f, () => Promise.resolve());
+        const tabs = d.chromeRec.tabRects;
+        assert.deepStrictEqual(tabs.map((t) => t.i), [0, 1], 'Player, Einstellungen');
+        assert.ok(d.headEnd > tabs[1].x + tabs[1].w - 1 && d.headEnd < 1340, 'the header ends before the status corner: ' + d.headEnd);
+        const cl = claims[claims.length - 1].map(scr);
+        assert.ok(cl.some((q) => Math.round(q.y) === 0 && Math.round(q.h) === 80 && Math.round(q.x + q.w) === Math.round(d.headEnd)), 'the header to its end: ' + JSON.stringify(cl));
+        assert.ok(cl.some((q) => Math.round(q.y) === 80), 'the page from y 80');
+        assert.ok(!cl.some((q) => q.y < 80 && q.x + q.w > d.headEnd + 1), 'nothing in the status corner');
+        const at = (t) => [(t.x + t.w / 2 - pl.ox) / pl.scale, (40 - pl.oy) / pl.scale];
+        const [t1x, t1y] = at(tabs[1]);
+        d._touch(1, t1x, t1y); d._touch(3, t1x, t1y);
+        taps.length = 0;
+        const [cx, cy] = [(1700 - pl.ox) / pl.scale, (40 - pl.oy) / pl.scale];
+        d._touch(1, cx, cy); d._touch(2, cx, 300); d._touch(3, cx, 300);
         await wait(10);
-        assert.deepStrictEqual([taps, ran], [[], ['play']], 'the strip\'s gesture ignored, the page\'s as before');
-        d.sheet = { draw: () => [], back: () => null };
+        assert.deepStrictEqual(tabbed, [[1, false]], 'the Settings tab is the app\'s');
+        assert.deepStrictEqual(taps, [], 'a gesture from the status corner ignored');
+        // a settings sheet open: that tab lit; Player closes it
+        d.sheet = { draw: () => [], settings: true, back: () => null };
+        assert.strictEqual(d._tabList().sel, 1);
+        let closed = 0;
+        const cs = d.closeSheet.bind(d);
+        d.closeSheet = () => { closed++; d.sheet = null; };
+        d._openTab(1);
+        assert.deepStrictEqual([tabbed.length, closed], [1, 0], 'Settings again: nothing');
+        d._openTab(0);
+        assert.deepStrictEqual([tabbed[1], closed], [[0, true], 1]);
+        d.closeSheet = cs;
+        d.setHeader(null);
         claims.length = 0;
         d._claimTabs(null, null);
-        assert.ok(claims[0].map(scr).every((q) => q.y >= 79.5), 'over a sheet too');
-        d.sheet = null;
-        d.setTopFree(0);
-        claims.length = 0;
-        d._claimTabs(null, null);
-        assert.ok(claims[0].map(scr).some((q) => q.y < 1), 'setTopFree(0): all of it the app\'s again');
+        assert.ok(claims[0].map(scr).some((q) => q.y < 1), 'setHeader(null): all of it the app\'s again');
     } finally { d.gpu.close(); clearInterval(d.keepTimer); }
 });

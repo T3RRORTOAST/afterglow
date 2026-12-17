@@ -293,6 +293,22 @@ mgu.run({
             ink: inkFor(e === undefined ? heldEntry : e), show: showOpts(), night: nightLevel() });
         // the view (setting "view", view.js): the full screen (the default) or the page below the HMI's own header (it draws nothing there)
         const viewMode = () => view.mode(settings.get('view'));
+        /** the kit's header in view "oem" (display.setHeader): Player, Settings; DEMO beside them while the demo plays */
+        let headInfo = null, headKey = '';
+        function headerInfo() {
+            const demoOn = !!(lastModel && lastModel.source === 'demo');
+            const key = lang.t('Player') + '|' + lang.t('Settings') + '|' + demoOn;
+            if (key !== headKey) {
+                headKey = key;
+                headInfo = { tabs: [lang.t('Player'), lang.t('Settings')], sel: 0, settings: 1, badges: demoOn ? [{ text: 'DEMO', color: 'warn' }] : [] };
+            }
+            return headInfo;
+        }
+        /** the middle of the header's Settings tab (screen px; before the header was drawn once: about where it goes) */
+        function settingsTabX() {
+            const d = ctx.display, t = d && (d.tabs || []).find((q) => q.i === 1), pl = d && d.place;
+            return t ? (t.x + t.w / 2) * ((pl && pl.scale) || 1) + ((pl && pl.ox) || 0) : 440;
+        }
         const player = new P.Player({ idle: idleWanted(), idleMs: idleAfterMs() });
         let settingsOpen = false;                        // the settings list is drawn over the page (kit sheet)
         /*
@@ -397,6 +413,7 @@ mgu.run({
                 words: { Done: lang.t('Done'), Back: lang.t('Back'), Version: lang.t('Version') },
                 fonts: { text: 'np_label', bold: 'np_bold' },        // (the kit's own fonts have no umlauts)
                 actions: { tourAgain: tourAgain } });
+            sh.settings = true;                                  // (the header's Settings tab lit while it is open)
             sh.onClose = () => { settingsOpen = false; player.input(Date.now()); log.info('settings: closed'); kick(); };
             ringOn = false;
             const tryOpen = () => !!(ctx.sheet && ctx.sheet(sh));
@@ -627,6 +644,13 @@ mgu.run({
         };
         // a tap elsewhere on the page wakes it
         if (ctx.onTap) ctx.onTap(() => { if (tourShown) { closeTour(); return; } player.input(Date.now()); ringOn = false; kick(); });
+        // the header's tabs (view "oem", display.setHeader): Settings opens them (from the quick tour too); Player: the kit
+        // has closed what was over the page
+        if (ctx.onTab) ctx.onTab((i) => {
+            player.input(Date.now());
+            if (i === 1) { if (tourShown) closeTour('settings'); else openSettings(); }
+            kick();
+        });
         /*
          * Seeking: a finger put on the time bar of an awake page and dragged moves the knob (the time follows);
          * let go, the song goes there (the demo, or setTime on a MediaPlayer source; HmiMediaState alone: not). A finger on
@@ -738,8 +762,9 @@ mgu.run({
             player.idleMs = idleAfterMs();
             // the page's rect on the screen: all of it, or below the header (view.js); the diagnosis always all of it
             const VR = full ? view.rect(viewMode(), pl.w, pl.h) : { x: 0, y: 0, w: W, h: H };
-            // the HMI's header strip over the page (view "oem"): no touch claimed there, it is the HMI's
-            if (ctx.display && ctx.display.setTopFree) ctx.display.setTopFree(full && !diagOn ? VR.y : 0);
+            // view "oem": the kit's header over the page, as in the kit's own apps (Warm-Up): the name, the tabs Player and
+            // Settings, the HMI's status corner beside it (its pull-down); the diagnosis and the full screen: none
+            if (ctx.display && ctx.display.setHeader) ctx.display.setHeader(full && !diagOn && VR.y > 0 ? headerInfo() : null);
             if (diagOn) { meter.active(false); return renderDiag(cv, pl, full ? pl.w : W, full ? pl.h : H, now); }
             const w = VR.w, h = VR.h;
             const lo = Object.assign(layoutOpts(), { corners: VR.y === 0 }), LA = P.layout(w, h, false, lo), LI = P.layout(w, h, true, lo);
@@ -784,17 +809,15 @@ mgu.run({
                 if (tourShown) {
                     // the quick tour over the page: its marks and "Got it" are the only targets (a tap elsewhere: ctx.onTap)
                     sr.targets.length = 0;
-                    const T = tour.draw(sr, LA, { col: HMI_COL_PX, view: VR.y > 0 ? 'oem' : 'full' });
+                    const T = tour.draw(sr, LA, { col: HMI_COL_PX, view: VR.y > 0 ? 'oem' : 'full', tabX: settingsTabX() });
                     if (T.gear) sr.target(T.gear.x, T.gear.y, T.gear.w, T.gear.h, () => closeTour('settings'), 'tour_settings');
                     if (T.diag) sr.target(T.diag.x, T.diag.y, T.diag.w, T.diag.h, () => closeTour('diag'), 'tour_diag');
                     sr.target(T.ok.x, T.ok.y, T.ok.w, T.ok.h, () => closeTour(), 'tour_ok');
                 }
-                if (VR.y > 0) {
-                    // under the HMI's own header: the strip see-through (the HMI's header shows), the page cut to its
-                    // rect (Kino's cover, the glow's clouds reach up past it)
-                    view.clearHeader(cv.xf(1, 0, 0), pl.w).xf();
-                    cv.xf(1, VR.x, VR.y).clip(0, 0, w, h).append(sr).noclip().xf();
-                } else cv.xf(1, VR.x, VR.y).append(sr).xf();
+                // below the header (the kit draws it over the frame): the page cut to its rect (Kino's cover and the
+                // glow's clouds reach up past it)
+                if (VR.y > 0) cv.xf(1, VR.x, VR.y).clip(0, 0, w, h).append(sr).noclip().xf();
+                else cv.xf(1, VR.x, VR.y).append(sr).xf();
                 // the targets in the page's logical px (the kit hands taps on them to actions.press); the page's own moved by VR
                 const s = pl.scale || 1, ox = pl.ox || 0, oy = pl.oy || 0;
                 const put = (x, y, t) => cv.target((x - ox) / s, (y - oy) / s, t.w / s, t.h / s, t.run, t.key, t.r != null ? t.r / s : undefined);
