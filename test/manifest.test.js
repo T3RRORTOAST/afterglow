@@ -102,6 +102,6 @@ test('app.json: Ansicht - Vollbild als Standard, mit Statusleiste wählbar, vor 
     assert.ok(i < spec.settings.findIndex((x) => x.key === 'design'), 'before the design');
     const lang = require(path.join(APP, 'lang.js'));
     [s.label].concat(s.options.map((o) => o[1])).forEach((w) => assert.ok(lang.DE[w], 'German for ' + w));
-    assert.strictEqual(spec.version, '1.0.0');
-    assert.ok(fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').indexOf('version-1.0.0-') >= 0, 'README badge');
+    assert.strictEqual(spec.version, '1.0.1');
+    assert.ok(fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').indexOf('version-1.0.1-') >= 0, 'README badge');
 });
