@@ -22,7 +22,7 @@ test('media: Pause nach 2 s Stillstand', () => {
     const s = md.state();
     assert.ok(s.paused); assert.strictEqual(s.elapsedMs, 50000);
 });
-test('media: Cover gehört zum Lied, altes Cover 6 s beim Wechsel', () => {
+test('media: Cover gehört zum Lied, altes Cover 30 s beim Wechsel', () => {
     const c = clock(), md = new Media({ now: c.now });
     const got = []; md.on('cover', (x) => got.push(x));
     md.onMeta(meta('T1', 'A', 1));
@@ -31,8 +31,8 @@ test('media: Cover gehört zum Lied, altes Cover 6 s beim Wechsel', () => {
     assert.ok(id1 && got.length === 1);
     md.onMeta(meta('T2', 'A', 2));
     assert.strictEqual(md.state().coverId, id1);
-    c.add(5900);
-    assert.strictEqual(md.state().coverId, id1, 'still the old one after 5.9 s');
+    c.add(29900);
+    assert.strictEqual(md.state().coverId, id1, 'still the old one after 29.9 s');
     c.add(200);
     assert.strictEqual(md.state().coverId, null);
 });
@@ -222,7 +222,7 @@ test('media: Play/Pause sofort sichtbar, Spulen hält die neue Position', () => 
     md.onPlayer(snap({ elapsedMs: 202000, timeAt: c.now() + 400 }));
     assert.strictEqual(md.state().elapsedMs, 202000);
 });
-test('media: Cover-Datei des MediaPlayer-Lieds wird gezeigt, beim Wechsel 6 s das alte', () => {
+test('media: Cover-Datei des MediaPlayer-Lieds wird gezeigt, beim Wechsel 30 s das alte', () => {
     const c = clock(), md = new Media({ now: c.now });
     const got = []; md.on('cover', (x) => got.push(x));
     md.onPlayer(snap());
@@ -232,7 +232,7 @@ test('media: Cover-Datei des MediaPlayer-Lieds wird gezeigt, beim Wechsel 6 s da
     assert.ok(md.cover(id).length === 6);
     md.onPlayer(snap({ title: 'Next', tkey: 'BtA|Next|Band|2' }));
     assert.strictEqual(md.state().coverId, id);
-    c.add(6500);
+    c.add(30100);
     assert.strictEqual(md.state().coverId, null);
     md.onPlayerCover({ tkey: 'other', bytes: Buffer.from([1]) });  // another track's cover: not shown
     assert.strictEqual(md.state().coverId, null);
@@ -272,9 +272,8 @@ test('media: dasselbe Bild für ein neues Lied behält seine id (G23: Cover-Date
 
 /* ---------- the car's stand-in cover (11800-byte JPEG, car test 2026-12-17) ---------- */
 const standIn = () => { const b = Buffer.alloc(11800, 0x41); b[0] = 0xFF; b[1] = 0xD8; return b; };
-const SUMS = [app('media').sha1(standIn())];
 test('media: Platzhalter-Cover des Autos wird nie gezeigt - altes Cover bleibt, bis das neue da ist (MediaPlayer)', () => {
-    const c = clock(), md = new Media({ now: c.now, standInSums: SUMS });
+    const c = clock(), md = new Media({ now: c.now });
     const covers = [];
     md.on('cover', (x) => covers.push(x.id));
     const A = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]), B = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 3, 4]);
@@ -298,7 +297,7 @@ test('media: Platzhalter-Cover des Autos wird nie gezeigt - altes Cover bleibt, 
 });
 
 test('media: Platzhalter-Cover auch über HmiMediaState verworfen', () => {
-    const c = clock(), md = new Media({ now: c.now, standInSums: SUMS });
+    const c = clock(), md = new Media({ now: c.now });
     md.onMeta(meta('T', 'A', 1));
     md.onCover({ totalSize: 3, offset: 0, coverArt: [1, 2, 3], coverArtId: 5, trackId: 1, sink: 0 });
     const a = md.state().coverId;
@@ -310,20 +309,58 @@ test('media: Platzhalter-Cover auch über HmiMediaState verworfen', () => {
     assert.strictEqual(md.state().coverId, a, 'old cover stays while the stand-in is all there is');
     md.onCover({ totalSize: 3, offset: 0, coverArt: [7, 8, 9], coverArtId: 7, trackId: 2, sink: 0 });
     assert.ok(md.state().coverId && md.state().coverId !== a);
-    // a song with no cover at all and no stand-in: the old cover only for the usual few seconds
+    // a song with no cover at all and no stand-in: the old cover only for the usual time
     md.onMeta(meta('T3', 'A', 3));
-    c.add(7000);
+    c.add(31000);
     assert.strictEqual(md.state().coverId, null);
 });
 
-test('media: nur genau das Platzhalter-Cover wird erkannt', () => {
+test('media: Platzhalter-Cover an Größe und Format erkannt, gleich welche Prüfsumme', () => {
     const { isStandIn } = app('media');
-    assert.ok(isStandIn(standIn(), SUMS));
-    assert.ok(!isStandIn(standIn().slice(0, 11799), SUMS), 'another size');
+    assert.ok(isStandIn(standIn()));
+    const other = standIn(); other[500] = 0x42;
+    assert.ok(isStandIn(other), 'the same picture written with other bytes');
+    assert.ok(!isStandIn(standIn().slice(0, 11799)), 'another size');
     const png = standIn(); png[0] = 0x89;
-    assert.ok(!isStandIn(png, SUMS), 'not a JPEG');
-    const near = standIn(); near[500] = 0x42;
-    assert.ok(!isStandIn(near, SUMS), 'same size, other bytes: a real cover');
-    assert.ok(!isStandIn(standIn()), 'only the pinned checksum of the car counts');
-    assert.deepStrictEqual(app('media').STAND_IN_SHA1, ['e93b171d8c10e5a3e4b38e3f9e925f367af257d9']);
+    assert.ok(!isStandIn(png), 'not a JPEG');
+    // every checksum is logged once (to see in the car's log whether there is more than one)
+    const lines = [], md = new Media({ now: () => 1000, log: { info: (m) => lines.push(m) } });
+    md.onPlayer(snap());
+    [standIn(), standIn(), other, other].forEach((bytes) => md.onPlayerCover({ tkey: snap().tkey, bytes }));
+    assert.strictEqual(lines.filter((l) => /stand-in/.test(l)).length, 2);
+    assert.strictEqual(md.stats().standIn, 4);
+});
+
+test('media: langsames Cover (nicht gepuffertes Lied, im Auto bis 16,6 s) - altes Cover bleibt so lange', () => {
+    const c = clock(), md = new Media({ now: c.now });
+    md.onPlayer(snap());
+    md.onPlayerCover({ tkey: snap().tkey, bytes: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]) });
+    const a = md.state().coverId;
+    c.add(20000);
+    const next = snap({ title: 'Next', tkey: 'BtA|Next|Band|2' });
+    md.onPlayer(next);
+    for (let i = 1; i <= 33; i++) { c.add(500); md.tick(); assert.strictEqual(md.state().coverId, a, 'old cover, ' + i * 500 + ' ms after the change'); }
+    md.onPlayerCover({ tkey: next.tkey, bytes: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 3, 4]) });
+    assert.ok(md.state().coverId && md.state().coverId !== a);
+});
+
+test('media: Quelle beim Liedwechsel kurz auf Pause (puffert) - das Cover fällt nie weg', () => {
+    const c = clock(), md = new Media({ now: c.now }), seen = [];
+    md.onMeta(meta('Innerbloom', 'Band', 1));
+    md.onPlayer(snap());
+    md.onPlayerCover({ tkey: snap().tkey, bytes: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]) });
+    const a = md.state().coverId;
+    md.on('change', (s) => seen.push(s.coverId));
+    c.add(20000); md.tick();
+    const next = { title: 'Zzz', artist: 'Other', tkey: 'BtA|Zzz|Other|2' };
+    md.onPlayer(snap({ state: 'pause', playing: false }));
+    md.onPlayer(snap(Object.assign({ state: 'pause', playing: false }, next)));   // (the HMI still names the old song)
+    c.add(300); md.onMeta(meta('Zzz', 'Other', 2));
+    c.add(300); md.onPlayer(snap(next));
+    assert.ok(seen.length && seen.every((id) => id === a), JSON.stringify(seen));
+    // another source without a cover (the radio): the old cover goes after a few seconds
+    md.onPlayer(snap(Object.assign({ state: 'pause', playing: false }, next)));
+    md.onMeta(meta('News', 'Radio', 3));
+    c.add(7000);
+    assert.strictEqual(md.state().coverId, null);
 });

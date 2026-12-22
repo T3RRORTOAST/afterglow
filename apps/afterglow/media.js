@@ -23,8 +23,10 @@ const INSTANCE = 'HMI_CID';
 
 const PAUSE_MS = 2000;          // elapsed standing still this long = paused
 const EMPTY_MS = 5000;          // empty metadata this long = nothing playing
-const PREV_COVER_MS = 6000;     // keep the old cover this long after a track change (the car names the new cover file
-                                // only after ~2 s, reads it again 1.5 s later if needed, and decodes it in ~0.4 s)
+const PREV_COVER_MS = 30000;    // keep the old cover this long after a track change: usually the car has the new one after
+                                // 1-3 s, but for a song the phone has not buffered it took up to 16.6 s (car logs 2026-12-05
+                                // to 2026-12-17); with 6 s the page fell to its own grey square meanwhile
+const GAP_COVER_MS = 6000;      // the MediaPlayer source just gave way to HmiMediaState, which names no cover: keep its cover
 const RUN_MAX_MS = 1500;        // extrapolate elapsed at most this far
 const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const KEEP_COVERS = 2;
@@ -39,13 +41,12 @@ const SEEK_HOLD_MS = 2500;      // a seek: its position, until the source sends 
    2026-12-06 to 2026-12-17, also before the song change is reported). It is never shown, on the page or on the ambient
    light: the old cover stays until the new one is there. */
 const STAND_IN_BYTES = 11800;
-const STAND_IN_SHA1 = ['e93b171d8c10e5a3e4b38e3f9e925f367af257d9'];   // pinned from the car's log, 2026-12-17
 const STAND_IN_CARRY_MS = 3000;  // a stand-in this shortly before a song change belongs to the new song
-/** exactly the car's stand-in: its size, then its checksum (sums: for tests) */
-function isStandIn(b, sums) {
-    if (!b || b.length !== STAND_IN_BYTES || b[0] !== 0xFF || b[1] !== 0xD8) return false;
-    try { return (sums || STAND_IN_SHA1).indexOf(sha1(b)) >= 0; } catch (e) { return false; }
-}
+/**
+ * the car's stand-in: a JPEG of exactly its size. Not its checksum: 0.9.4 to 1.0.1 took only the one seen (e93b171d...,
+ * 2026-12-17), and the grey square still came through in the car. In all logs every cover of this size was the stand-in.
+ */
+function isStandIn(b) { return !!b && b.length === STAND_IN_BYTES && b[0] === 0xFF && b[1] === 0xD8; }
 function sha1(b) { return require('crypto').createHash('sha1').update(Buffer.isBuffer(b) ? b : Buffer.from(b)).digest('hex'); }
 
 const NOOP_LOG = { info() {}, warn() {}, error() {} };
@@ -74,7 +75,6 @@ class Media extends EventEmitter {
         super();
         const o = opts || {};
         this.now = typeof o.now === 'function' ? o.now : Date.now;
-        this.standInSums = o.standInSums || null;      // (tests: their own stand-in picture)
         const l = o.log || NOOP_LOG;
         this.log = {
             info: typeof l.info === 'function' ? l.info.bind(l) : NOOP_LOG.info,
@@ -106,6 +106,7 @@ class Media extends EventEmitter {
         this.store = [];             // [{ id, bytes, trackId }], newest last, at most KEEP_COVERS
 
         this.counts = { meta: 0, progress: 0, chunks: 0, covers: 0, tooBig: 0, rearIgnored: 0, standIn: 0 };
+        this.standInSeen = [];       // the checksums logged
         this.standInAt = null;       // when the car's stand-in cover came last
         this.standInTrack = null;    // trackKey of the song the stand-in came for (HmiMediaState): the old cover stays
         this.lastCover = null;
@@ -116,6 +117,7 @@ class Media extends EventEmitter {
         this.mp = null;              // { instance, title, artist, album, tkey, elapsedMs, totalMs, timeAt, playing, ... }
         this.mpv = null;             // { tkey, trackKey, changeAt, coverId, prevCoverId, standIn }
         this.mpCovers = 0;
+        this.mpShown = null;         // { id, at }: the cover this source showed last
         this.expect = null;          // { paused, until }
         this.mpSeek = null;          // { ms, at }
     }
@@ -192,15 +194,15 @@ class Media extends EventEmitter {
         this.log.info('media: track change #' + this.trackCount);
     }
 
-    /** the car's stand-in cover came: dropped (logged with its checksum, to pin it) */
+    /** the car's stand-in cover came: dropped (each checksum logged once: is there more than one?) */
     _standIn(t, bytes, via) {
         this.counts.standIn++;
         this.standInAt = t;
-        if (this.counts.standIn === 1) {
-            let sum = '';
-            try { sum = ', sha1 ' + sha1(bytes); } catch (e) {}
-            this.log.info('media: stand-in cover of the car (' + bytes.length + ' B' + sum + ', ' + via + ') - dropped, the old cover stays');
-        }
+        let sum = '?';
+        try { sum = sha1(bytes); } catch (e) {}
+        if (this.standInSeen.indexOf(sum) >= 0 || this.standInSeen.length >= 8) return;
+        this.standInSeen.push(sum);
+        this.log.info('media: stand-in cover of the car (' + bytes.length + ' B, sha1 ' + sum + ', ' + via + ') - dropped, the old cover stays');
     }
 
     onProgress(v) {
@@ -237,7 +239,7 @@ class Media extends EventEmitter {
             return;
         }
         const trackId = v.trackId === undefined ? null : v.trackId;
-        if (isStandIn(r.bytes, this.standInSums)) {
+        if (isStandIn(r.bytes)) {
             this._standIn(t, r.bytes, 'HmiMediaState');
             if (this.hasTrack && (trackId === null || sameId(trackId, this.trackId))) this.standInTrack = this.trackKey;
             this._changed();
@@ -278,7 +280,7 @@ class Media extends EventEmitter {
     onPlayerCover(c) {
         if (!c || !c.bytes || !c.bytes.length) return;
         if (c.bytes.length > MAX_COVER_BYTES) { this.counts.tooBig++; return; }
-        if (isStandIn(c.bytes, this.standInSums)) {
+        if (isStandIn(c.bytes)) {
             this._standIn(this.now(), c.bytes, 'MediaPlayer');
             if (this.mpv && this.mpv.tkey === c.tkey) this.mpv.standIn = true;
             this._changed();
@@ -346,8 +348,9 @@ class Media extends EventEmitter {
         if (el !== null && !paused && from !== null) el += Math.min(Math.max(0, t - from), MP_RUN_MAX_MS);
         if (el !== null && s.totalMs !== null && el > s.totalMs) el = s.totalMs;
         let coverId = v.coverId;
-        // the old cover: a few seconds after the change; while the car shows its stand-in, until the new cover is there
+        // the old cover: PREV_COVER_MS after the change; while the car shows its stand-in, until the new cover is there
         if (!coverId && v.prevCoverId && (v.standIn || t - v.changeAt < PREV_COVER_MS)) coverId = v.prevCoverId;
+        if (coverId) this.mpShown = { id: coverId, at: t };
         const title = s.title, artist = s.artist;
         return {
             source: this.source, iface: this.iface, via: 'MediaPlayer ' + s.instance, controllable: true,
@@ -388,6 +391,17 @@ class Media extends EventEmitter {
         return null;
     }
 
+    /**
+     * The cover while HmiMediaState shows: its own; none, and the MediaPlayer source showed one a moment ago: that one. At a
+     * song change the source can say "paused" (buffering) while the two still name different songs - without this the
+     * cover went for that moment, and the old one was then not kept for the new song either.
+     */
+    _hmiCover(t) {
+        const id = this._shownCover(t), m = this.mpShown;
+        if (id || this.noCover || !this.hasTrack || !m) return id;
+        return t - m.at < GAP_COVER_MS ? m.id : null;
+    }
+
     _paused(t) {
         return this.elapsed !== null && this.lastMoveAt !== null && t - this.lastMoveAt > PAUSE_MS;
     }
@@ -410,7 +424,7 @@ class Media extends EventEmitter {
             trackKey: this.trackKey,
             elapsedMs, totalMs: this.total,
             paused,
-            coverId: this._shownCover(t),
+            coverId: this._hmiCover(t),
         };
     }
 
@@ -436,4 +450,4 @@ class Media extends EventEmitter {
     }
 }
 
-module.exports = { isStandIn, sha1, STAND_IN_BYTES, STAND_IN_SHA1, Media, IFACE, INSTANCE, overlap };
+module.exports = { isStandIn, STAND_IN_BYTES, Media, IFACE, INSTANCE, overlap };
